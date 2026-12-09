@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: faceitaura-proxy
+    runtime: node
+    branch: main
+    plan: free
+    buildCommand: node --check proxy/server.mjs
+    startCommand: node proxy/server.mjs
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: FACEIT_DATA_KEY
+        sync: false
