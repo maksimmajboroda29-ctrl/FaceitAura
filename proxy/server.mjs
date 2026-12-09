@@ -1,3 +1,4 @@
+
 import { createServer } from "node:http";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
@@ -8,30 +9,58 @@ const digest = value => createHash("sha256").update(value).digest();
 const minute = 60_000;
 
 export function createProxy({
-  key, tokens = [], fetcher = fetch, perClient = 90, globalLimit = 120, concurrency = 8, trustedProxy = false
+  key,
+  tokens = [],
+  fetcher = fetch,
+  perClient = 90,
+  globalLimit = 120,
+  concurrency = 8,
+  trustedProxy = false
 }) {
-  if (typeof key !== "string" || !key || /\s/.test(key) ||
-    tokens.some(token => !/^[A-Za-z0-9_-]{32,4096}$/.test(token))) {
-    throw new Error("Set FACEIT_DATA_KEY and use strong tokens if private access is enabled.");
+  if (
+    typeof key !== "string" ||
+    !key ||
+    /\s/.test(key) ||
+    tokens.some(token => !/^[A-Za-z0-9_-]{32,4096}$/.test(token))
+  ) {
+    throw new Error(
+      "Set FACEIT_DATA_KEY and use strong tokens if private access is enabled."
+    );
   }
+
   const allowed = tokens.map(digest);
   const windows = new Map();
   const cache = new Map();
   const pending = new Map();
+
   let blockedUntil = 0;
   let sweepAt = 0;
 
   function quota(key, limit, now) {
     if (now >= sweepAt) {
-      for (const [id, entry] of windows) if (entry.expires <= now) windows.delete(id);
+      for (const [id, entry] of windows) {
+        if (entry.expires <= now) windows.delete(id);
+      }
       sweepAt = now + minute;
     }
+
     const current = windows.get(key);
-    if (!current && windows.size >= 8192) return Math.ceil((sweepAt - now) / 1000);
-    const bucket = current?.expires > now ? current : { count: 0, expires: now + minute };
-    if (bucket.count >= limit) return Math.ceil((bucket.expires - now) / 1000);
+
+    if (!current && windows.size >= 8192) {
+      return Math.ceil((sweepAt - now) / 1000);
+    }
+
+    const bucket = current?.expires > now
+      ? current
+      : { count: 0, expires: now + minute };
+
+    if (bucket.count >= limit) {
+      return Math.ceil((bucket.expires - now) / 1000);
+    }
+
     bucket.count += 1;
     windows.set(key, bucket);
+
     return 0;
   }
 
@@ -42,116 +71,344 @@ export function createProxy({
       "X-Content-Type-Options": "nosniff",
       ...headers
     });
+
     response.end(body);
   }
 
   async function upstream(path) {
     const probe = path === "/status";
-    const response = await fetcher(API_ORIGIN + "/data/v4" + (probe ? "/games/cs2" : path), {
-      headers: { Accept: "application/json", Authorization: "Bearer " + key },
-      redirect: "error", signal: AbortSignal.timeout(10_000)
-    });
+
+    const response = await fetcher(
+      API_ORIGIN + "/data/v4" + (probe ? "/games/cs2" : path),
+      {
+        headers: {
+          Accept: "application/json",
+          Authorization: "Bearer " + key
+        },
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000)
+      }
+    );
+
     const retry = response.headers.get("Retry-After");
+
     if (!response.ok) {
       if (response.status === 429) {
-        const delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - Date.now();
-        blockedUntil = Date.now() + (Number.isFinite(delay) ? Math.max(1000, delay) : minute);
+        const delay = retry && /^\d+$/.test(retry)
+          ? Number(retry) * 1000
+          : Date.parse(retry) - Date.now();
+
+        blockedUntil = Date.now() + (
+          Number.isFinite(delay)
+            ? Math.max(1000, delay)
+            : minute
+        );
       }
-      const denied = response.status === 401 || response.status === 403;
+
+      const denied =
+        response.status === 401 ||
+        response.status === 403;
+
       return {
-        code: denied ? 503 : [400, 404, 429, 503].includes(response.status) ? response.status : 502,
-        body: JSON.stringify({ error: denied ? "upstream-auth" : "FACEIT response unavailable" }),
-        headers: retry ? { "Retry-After": retry } : {}
+        code: denied
+          ? 503
+          : [400, 404, 429, 503].includes(response.status)
+            ? response.status
+            : 502,
+
+        body: JSON.stringify({
+          error: denied
+            ? "upstream-auth"
+            : "FACEIT response unavailable"
+        }),
+
+        headers: retry
+          ? { "Retry-After": retry }
+          : {}
       };
     }
+
     const payload = await response.json();
-    if (probe && payload?.game_id !== "cs2") throw new Error("Invalid upstream health response");
-    const body = JSON.stringify(probe ? { status: "ok", checkedAt: Date.now() } : payload);
-    const ttl = probe || /^\/matches\/[^/]+$/.test(path) ? 15_000 :
-      /^\/matches\/[^/]+\/stats$/.test(path) ? 25_000 : 12 * minute;
-    for (const [id, entry] of cache) if (entry.expires <= Date.now()) cache.delete(id);
-    if (cache.size >= 500) cache.delete(cache.keys().next().value);
-    const result = { code: 200, body, expires: Date.now() + ttl };
+
+    if (probe && payload?.game_id !== "cs2") {
+      throw new Error("Invalid upstream health response");
+    }
+
+    const body = JSON.stringify(
+      probe
+        ? {
+            status: "ok",
+            checkedAt: Date.now()
+          }
+        : payload
+    );
+
+    const ttl =
+      probe || /^\/matches\/[^/]+$/.test(path)
+        ? 15_000
+        : /^\/matches\/[^/]+\/stats$/.test(path)
+          ? 25_000
+          : 12 * minute;
+
+    for (const [id, entry] of cache) {
+      if (entry.expires <= Date.now()) {
+        cache.delete(id);
+      }
+    }
+
+    if (cache.size >= 500) {
+      cache.delete(cache.keys().next().value);
+    }
+
+    const result = {
+      code: 200,
+      body,
+      expires: Date.now() + ttl
+    };
+
     cache.set(path, result);
+
     return result;
   }
 
-  return createServer({ requestTimeout: 15_000, headersTimeout: 10_000, maxHeaderSize: 8_192 }, async (request, response) => {
-    const now = Date.now();
-    if (request.method !== "GET" || !request.url?.startsWith("/faceit/")) {
-      reply(response, 404, '{"error":"Not found"}');
-      return;
-    }
-    const path = request.url.slice("/faceit".length);
-    if (path !== "/status" && !allowedEndpoint(path)) {
-      reply(response, 404, '{"error":"Not found"}');
-      return;
-    }
-    const auth = request.headers.authorization;
-    const presented = typeof auth === "string" && /^Bearer [A-Za-z0-9_-]{32,4096}$/.test(auth)
-      ? digest(auth.slice(7)) : null;
-    const index = presented ? allowed.findIndex(token => timingSafeEqual(token, presented)) : -1;
-    if (allowed.length && index === -1) {
-      reply(response, 401, '{"error":"Proxy access required"}');
-      return;
-    }
-    const forwarded = request.headers["x-faceitaura-client-ip"];
-    const socket = request.socket.remoteAddress ?? "";
-    const local = ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(socket);
-    const ip = trustedProxy && local && typeof forwarded === "string" && isIP(forwarded) ? forwarded : socket;
-    const retry = quota(index >= 0 ? "token:" + index : "client:" + ip, perClient, now);
-    if (retry) {
-      reply(response, 429, '{"error":"Client rate limit"}', { "Retry-After": retry });
-      return;
-    }
-    let result = cache.get(path);
-    if (result?.expires > now) {
-      reply(response, result.code, result.body);
-      return;
-    }
-    if (blockedUntil > now) {
-      reply(response, 429, '{"error":"FACEIT rate limit"}', {
-        "Retry-After": Math.ceil((blockedUntil - now) / 1000)
-      });
-      return;
-    }
-    let job = pending.get(path);
-    if (!job) {
-      if (pending.size >= concurrency) {
-        reply(response, 503, '{"error":"Proxy temporarily busy"}', { "Retry-After": 2 });
+  return createServer(
+    {
+      requestTimeout: 15_000,
+      headersTimeout: 10_000,
+      maxHeaderSize: 8_192
+    },
+
+    async (request, response) => {
+      const now = Date.now();
+
+      // FIX: Parse URL safely and separate query parameters.
+      let url;
+
+      try {
+        url = new URL(
+          request.url || "/",
+          "http://localhost"
+        );
+      } catch {
+        reply(response, 400, '{"error":"Invalid URL"}');
         return;
       }
-      const retry = quota("global", globalLimit, now);
+
+      if (
+        request.method !== "GET" ||
+        !request.url?.startsWith("/faceit/") ||
+        !url.pathname.startsWith("/faceit/")
+      ) {
+        reply(response, 404, '{"error":"Not found"}');
+        return;
+      }
+
+      // FIX: Status endpoint ignores tracking parameters.
+      const path =
+        url.pathname === "/faceit/status" ||
+        url.pathname === "/faceit/status/"
+          ? "/status"
+          : request.url.slice("/faceit".length);
+
+      if (path !== "/status" && !allowedEndpoint(path)) {
+        reply(response, 404, '{"error":"Not found"}');
+        return;
+      }
+
+      const auth = request.headers.authorization;
+
+      const presented =
+        typeof auth === "string" &&
+        /^Bearer [A-Za-z0-9_-]{32,4096}$/.test(auth)
+          ? digest(auth.slice(7))
+          : null;
+
+      const index = presented
+        ? allowed.findIndex(
+            token => timingSafeEqual(token, presented)
+          )
+        : -1;
+
+      if (allowed.length && index === -1) {
+        reply(
+          response,
+          401,
+          '{"error":"Proxy access required"}'
+        );
+        return;
+      }
+
+      const forwarded =
+        request.headers["x-faceitaura-client-ip"];
+
+      const socket =
+        request.socket.remoteAddress ?? "";
+
+      const local = [
+        "127.0.0.1",
+        "::1",
+        "::ffff:127.0.0.1"
+      ].includes(socket);
+
+      const ip =
+        trustedProxy &&
+        local &&
+        typeof forwarded === "string" &&
+        isIP(forwarded)
+          ? forwarded
+          : socket;
+
+      const retry = quota(
+        index >= 0
+          ? "token:" + index
+          : "client:" + ip,
+        perClient,
+        now
+      );
+
       if (retry) {
-        reply(response, 429, '{"error":"Proxy rate limit"}', { "Retry-After": retry });
+        reply(
+          response,
+          429,
+          '{"error":"Client rate limit"}',
+          { "Retry-After": retry }
+        );
         return;
       }
-      job = upstream(path).finally(() => pending.delete(path));
-      pending.set(path, job);
+
+      let result = cache.get(path);
+
+      if (result?.expires > now) {
+        reply(response, result.code, result.body);
+        return;
+      }
+
+      if (blockedUntil > now) {
+        reply(
+          response,
+          429,
+          '{"error":"FACEIT rate limit"}',
+          {
+            "Retry-After": Math.ceil(
+              (blockedUntil - now) / 1000
+            )
+          }
+        );
+        return;
+      }
+
+      let job = pending.get(path);
+
+      if (!job) {
+        if (pending.size >= concurrency) {
+          reply(
+            response,
+            503,
+            '{"error":"Proxy temporarily busy"}',
+            { "Retry-After": 2 }
+          );
+          return;
+        }
+
+        const retry = quota(
+          "global",
+          globalLimit,
+          now
+        );
+
+        if (retry) {
+          reply(
+            response,
+            429,
+            '{"error":"Proxy rate limit"}',
+            { "Retry-After": retry }
+          );
+          return;
+        }
+
+        job = upstream(path).finally(
+          () => pending.delete(path)
+        );
+
+        pending.set(path, job);
+      }
+
+      try {
+        result = await job;
+
+        reply(
+          response,
+          result.code,
+          result.body,
+          result.headers
+        );
+      } catch {
+        reply(
+          response,
+          502,
+          '{"error":"FACEIT unavailable"}'
+        );
+      }
     }
-    try {
-      result = await job;
-      reply(response, result.code, result.body, result.headers);
-    } catch {
-      reply(response, 502, '{"error":"FACEIT unavailable"}');
-    }
-  });
+  );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   const hosted = process.env.RENDER === "true";
-  const port = Number((hosted && process.env.PORT) || process.env.FACEITAURA_PROXY_PORT || 8787);
-  const globalLimit = Number(process.env.FACEITAURA_PROXY_LIMIT || 120);
-  const perClient = Number(process.env.FACEITAURA_CLIENT_LIMIT || 90);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535 ||
-    !Number.isInteger(globalLimit) || globalLimit < 1 || !Number.isInteger(perClient) || perClient < 1) {
+
+  const port = Number(
+    (hosted && process.env.PORT) ||
+    process.env.FACEITAURA_PROXY_PORT ||
+    8787
+  );
+
+  const globalLimit = Number(
+    process.env.FACEITAURA_PROXY_LIMIT || 120
+  );
+
+  const perClient = Number(
+    process.env.FACEITAURA_CLIENT_LIMIT || 90
+  );
+
+  if (
+    !Number.isInteger(port) ||
+    port < 1024 ||
+    port > 65535 ||
+    !Number.isInteger(globalLimit) ||
+    globalLimit < 1 ||
+    !Number.isInteger(perClient) ||
+    perClient < 1
+  ) {
     throw new Error("Invalid proxy configuration.");
   }
+
   const server = createProxy({
     key: process.env.FACEIT_DATA_KEY,
-    tokens: (process.env.FACEITAURA_PROXY_TOKENS ?? "").split(",").map(token => token.trim()).filter(Boolean),
-    globalLimit, perClient, trustedProxy: process.env.FACEITAURA_TRUST_LOCAL_PROXY === "1"
+
+    tokens: (
+      process.env.FACEITAURA_PROXY_TOKENS ?? ""
+    )
+      .split(",")
+      .map(token => token.trim())
+      .filter(Boolean),
+
+    globalLimit,
+    perClient,
+
+    trustedProxy:
+      process.env.FACEITAURA_TRUST_LOCAL_PROXY === "1"
   });
-  const host = hosted ? "0.0.0.0" : "127.0.0.1";
-  server.listen(port, host, () => console.log("Proxy listening on " + host + ":" + port));
+
+  const host = hosted
+    ? "0.0.0.0"
+    : "127.0.0.1";
+
+  server.listen(port, host, () => {
+    console.log(
+      "FaceitAura Proxy listening on " + host + ":" + port
+    );
+  });
 }
