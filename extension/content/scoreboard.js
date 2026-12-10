@@ -3,8 +3,9 @@ import { nativeScoreboard, scoreboardRows } from "./adapter.js";
 
 const teamHeader = "[class*='styles__TeamCard-sc-5837879e-']";
 
-function readNumber(node) {
-  const text = node?.textContent.trim().replace(",", ".");
+function readNumber(node, percent = false) {
+  const raw = node?.textContent.trim().replace(",", ".");
+  const text = percent ? raw?.replace(/%$/, "").trim() : raw;
   return /^(?:\d+)(?:\.\d+)?$/.test(text ?? "") ? Number(text) : null;
 }
 
@@ -40,7 +41,8 @@ export function readScoreboard() {
       // A side-filtered or differently scoped scoreboard must agree with the displayed full round total.
       if (Object.hasOwn(lines, id) || ![kills, deaths].every(Number.isInteger) || !Number.isFinite(kr) ||
         Math.abs(kr - kills / rounds) > 0.005001) return { id, nickname: name };
-      const stats = { id, kills, deaths, adr, rounds, won };
+      const hs = readNumber(row.querySelector('td:is([data-column="hs"],[data-column="hs%"],[data-column="headshot_percent"])'), true);
+      const stats = { id, kills, deaths, adr, rounds, won, winrate: Number(won), hs: hs !== null && hs <= 100 ? hs : null };
       const rating = calculateAuraRating(stats);
       if (rating !== null) lines[id] = { ...stats, rating };
       return { id, nickname: name, avatar, final: lines[id] };

@@ -35,17 +35,19 @@ export function scoreboard() {
   };
 }
 
-export function matchRows(index = 0) {
+export function matchRows(index = 0, count = 22) {
   let elo = 2020;
   return {
-    items: Array.from({ length: 22 }, (_, i) => {
-      const won = i % 3 !== 0;
+    items: Array.from({ length: count }, (_, i) => {
+      const inferno = i % 2 === 0;
+      const won = inferno && index >= 5 ? i % 3 === 0 : i % 3 !== 0;
       const delta = won ? 21 + (i % 3) : -18 + (i % 5);
       const matchId = "1-abcd1234-0000-4000-8000-" + String(i + 1).padStart(12, "0");
       const stats = {
         "Match Id": matchId, "Match Finished At": Date.now() - (i + 1) * 86_400_000,
-        Kills: index < 5 ? "25" : "17", Deaths: "15", Rounds: "25", ADR: index < 5 ? "95" : "75",
-        "Headshots %": "46", Result: won ? "1" : "0", Map: "de_mirage",
+        Game: "cs2", "Game Mode": "5v5", "Best Of": "1",
+        Kills: index < 5 ? "25" : "17", Deaths: "15", Assists: String(i % 12), Rounds: "25", ADR: index < 5 ? "95" : "75",
+        "Headshots %": "46", Result: won ? "1" : "0", Map: inferno ? "de_inferno" : "de_mirage",
         Elo: String(elo), "Elo Change": String(delta)
       };
       elo -= delta;
@@ -57,12 +59,17 @@ export function matchRows(index = 0) {
 export function routeData(url) {
   const path = url.pathname.replace(/^\/data\/v4/, "");
   if (path === "/players") return {
-    player_id: playerId(), nickname: "MyPlayer", games: { cs2: { faceit_elo: 2020 } }
+    player_id: playerId(), nickname: "MyPlayer", games: { cs2: { faceit_elo: players[0].faceit_elo + 100, skill_level: 10 } }
   };
+  if (/^\/players\/[^/]+$/.test(path)) {
+    const player = players.find(entry => path.endsWith(entry.player_id));
+    return player && { ...player, games: { cs2: { faceit_elo: player.faceit_elo + 100, skill_level: 10 } } };
+  }
   if (path === "/matches/" + roomId || path === "/matches/" + finishedId) return room(path.split("/")[2]);
   if (/\/matches\/.*\/stats$/.test(path)) return scoreboard();
   if (path.endsWith("/games/cs2/stats")) {
-    return matchRows(players.findIndex(player => path.includes(player.player_id)));
+    const index = players.findIndex(player => path.includes(player.player_id));
+    return matchRows(index, index === 0 ? 34 : 22);
   }
   if (path.endsWith("/stats/cs2")) {
     const index = players.findIndex(player => path.includes(player.player_id));

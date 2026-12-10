@@ -7,6 +7,8 @@ import { allowedEndpoint, API_ORIGIN } from "../extension/shared/api-routes.js";
 
 const digest = value => createHash("sha256").update(value).digest();
 const minute = 60_000;
+const cacheBudget = 24 * 1024 * 1024;
+const cacheEntries = 500;
 
 export function createProxy({
   key,
@@ -35,6 +37,28 @@ export function createProxy({
 
   let blockedUntil = 0;
   let sweepAt = 0;
+  let cacheSweepAt = 0;
+  let cacheBytes = 0;
+
+  function evict(path) {
+    const entry = cache.get(path);
+    if (!entry) return;
+    cacheBytes -= entry.bytes;
+    cache.delete(path);
+  }
+
+  function remember(path, result) {
+    const now = Date.now();
+    if (now >= cacheSweepAt) {
+      for (const [id, value] of cache) if (value.expires <= now) evict(id);
+      cacheSweepAt = now + minute;
+    }
+    evict(path);
+    if (result.bytes > cacheBudget) return;
+    while (cache.size >= cacheEntries || cacheBytes + result.bytes > cacheBudget) evict(cache.keys().next().value);
+    cache.set(path, result);
+    cacheBytes += result.bytes;
+  }
 
   function quota(key, limit, now) {
     if (now >= sweepAt) {
@@ -98,11 +122,11 @@ export function createProxy({
           ? Number(retry) * 1000
           : Date.parse(retry) - Date.now();
 
-        blockedUntil = Date.now() + (
+        blockedUntil = Math.max(blockedUntil, Date.now() + (
           Number.isFinite(delay)
             ? Math.max(1000, delay)
             : minute
-        );
+        ));
       }
 
       const denied =
@@ -148,25 +172,16 @@ export function createProxy({
         ? 15_000
         : /^\/matches\/[^/]+\/stats$/.test(path)
           ? 25_000
-          : 12 * minute;
-
-    for (const [id, entry] of cache) {
-      if (entry.expires <= Date.now()) {
-        cache.delete(id);
-      }
-    }
-
-    if (cache.size >= 500) {
-      cache.delete(cache.keys().next().value);
-    }
+          : /[?&]to=\d+$/.test(path) ? 60 * minute : 12 * minute;
 
     const result = {
       code: 200,
       body,
+      bytes: Buffer.byteLength(body),
       expires: Date.now() + ttl
     };
 
-    cache.set(path, result);
+    remember(path, result);
 
     return result;
   }
@@ -279,9 +294,12 @@ export function createProxy({
       let result = cache.get(path);
 
       if (result?.expires > now) {
-        reply(response, result.code, result.body);
+        cache.delete(path);
+        cache.set(path, result);
+        reply(response, result.code, result.body, { "Cache-Status": "FaceitAura; hit" });
         return;
       }
+      if (result) evict(path);
 
       if (blockedUntil > now) {
         reply(
@@ -298,6 +316,7 @@ export function createProxy({
       }
 
       let job = pending.get(path);
+      const shared = Boolean(job);
 
       if (!job) {
         if (pending.size >= concurrency) {
@@ -335,14 +354,15 @@ export function createProxy({
 
       try {
         result = await job;
-
+        if (response.destroyed) return;
         reply(
           response,
           result.code,
           result.body,
-          result.headers
+          result.code === 200 ? { "Cache-Status": shared ? "FaceitAura; fwd=uri-miss; collapsed" : "FaceitAura; fwd=uri-miss" } : result.headers
         );
       } catch {
+        if (response.destroyed) return;
         reply(
           response,
           502,

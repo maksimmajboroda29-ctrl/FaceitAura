@@ -1,89 +1,100 @@
+![Логотип FaceitAura / FaceitAura icon](extension/assets/icon-128.png)
+
 # FaceitAura
 
-Расширение Manifest V3 для FACEIT CS2 в Chrome и Microsoft Edge. Встроенная тема применяется сразу. Статистика загружается автоматически из официального FACEIT Data API через настроенный HTTPS-сервер.
+[English](#english) · [GitHub Releases](https://github.com/maksimmajboroda29-ctrl/FaceitAura/releases) · [Конфиденциальность / Privacy](PRIVACY.md)
 
-## Установка
+FaceitAura — независимое расширение для Chrome и Edge, которое добавляет оформление и статистику в FACEIT CS2. Оно не связано с FACEIT, не одобрено и не поддерживается компанией FACEIT.
 
-1. Откройте `chrome://extensions` в Chrome или `edge://extensions` в Edge.
-2. Включите **Режим разработчика**.
-3. Нажмите **Загрузить распакованное расширение**. Для оформления выберите папку [extension](extension), для автоматического подключения статистики — сборку с адресом сервера из инструкции ниже.
-4. Откройте FACEIT. Нажмите на значок расширения, чтобы открыть настройки, выбрать свои обои или управлять статистикой.
+## Возможности
 
-Для установки из проекта Node.js не требуется. Он нужен оператору для запуска сервера и подготовки пакета с его адресом.
-
-## Настройки и API
-
-- При первой установке включается тема **Сакура в сумерках**. Параметры по умолчанию — затемнение 30%, размытие 2 px, прозрачность панелей 65%, цвет `#E99BB8` и скругление 10 px. В **Appearance / Оформление** можно сразу выбрать свои параметры и обои в JPG, PNG, WebP или GIF до 8 МиБ и 12 Мп. **Сбросить тему** возвращает сакуру, а **Вернуть оформление сайта** выключает тему и компактный стиль меню. Импорт и экспорт переносят оформление и обои. Обновление расширения сохраняет существующий выбор.
-- В **Statistics / Статистика** отображается состояние сервера. При открытии матчрума расширение загружает статистику автоматически. Для Aura Rival, Records и ELO Forecast расширение берёт ник из меню текущего аккаунта на FACEIT и разрешает его в ID через Data API. Если разметка аккаунта скрывает ник, откройте своё меню FACEIT или укажите ник как запасной вариант. Матчрум загружает общую статистику и без определённого аккаунта.
-- Переключатели в настройках независимо управляют статистикой, рейтингом, сиянием, MVP, формой, Rival и прогнозами. Раздел **Performance / Производительность** отключает анимации и сбрасывает настройки.
-- **Records** и **ELO Forecast** открываются через левое меню FACEIT. Если меню недоступно, воспользуйтесь одноимёнными кнопками в меню расширения, открытом поверх вкладки FACEIT.
-
-Ключ Data API передаёт FACEIT только сервер. Кэш ответов и пользовательские обои хранятся локально в IndexedDB. Обои рисуются на canvas из изолированного скрипта, который запускается вместе с документом. Это позволяет отображать их на страницах, блокирующих вложенные изображения через `img-src`. Используемые маршруты описаны в [FACEIT Data API v4](https://docs.faceit.com/api/data/).
-
-### Встроенные обои
-
-[Сакура в сумерках](extension/assets/sakura.webp) создана встроенным ImageGen и сохранена в WebP с разрешением 1672 × 941.
-
-> Asset: native widescreen 16:9 desktop wallpaper for a dark browser interface, maximum detail and large landscape format. A dark Japanese mountain lake at blue hour, luminous soft dusty-pink sakura branches framing the upper-right and left edges, a few delicate blossom petals, quiet distant mountain silhouettes and a traditional Japanese pagoda tucked along the far right shore. Ink-blue and charcoal water, subtle mist, restrained muted mauve reflections. Cinematic painterly realism with beautifully resolved botanical textures. Keep the central area low-contrast and mostly dark lake and mist so interface text reads over it. No people, text, borders, watermarks, or branding.
-
-## Статистика и ограничения данных
-
-| Функция | Источник и логика |
+| Функция | Что она делает |
 | --- | --- |
-| Карточки матчрума | ELO из состава или профиля. AVG Kills, K/D, K/R, ADR, HS%, винрейт и последние результаты берутся из последних 20 завершённых матчей. Для Aura выбираются до 20 последних валидных результатов. |
-| Aura Borealis и MVP | До завершения матча используется средняя Aura, после завершения — Aura за матч. Для MVP нужны валидные показатели всех десяти участников. При равенстве Aura учитываются ADR и K/R. |
-| Aura Predict | Экспериментальная оценка учитывает ELO, Aura, историю выбранной карты, последние результаты и прошлые совместные игры участников. Достоверность зависит от доступности данных. |
-| Aura Form | Сравнивает недавнюю Aura и ADR с более ранними матчами и показывает винрейт и наблюдаемое изменение ELO. |
-| ELO Forecast | Горизонты 5, 10 и 20 матчей. Модель использует реальные значения изменения ELO и выводит центральный 80%-й диапазон. При короткой выборке оценка винрейта смещается к 50%. |
-| Aura Rival | До 50 последних матчей за период до 90 дней. Совпадения определяются по ID. |
-| Aura Records | До 50 последних матчей со статистикой. Для Match MVPs отдельно проверяются составы и статистика до 20 последних матчей в доступной истории. Секция показывает размер выборки и число матчей с определённым MVP. |
+| Custom Wallpapers | Встроенная тема «Сакура в сумерках», свои обои JPG, PNG, WebP и GIF, настройка затемнения, размытия, акцента и скруглений. |
+| Glass UI и Clean UI | Полупрозрачные панели с настраиваемым размытием. Clean UI скрывает верхний баннер Premium на главной странице и освобождает его место. |
+| Статистика матчрума | AVG Kills, K/D, K/R, ADR, HS% и Winrate за последние 30 завершённых матчей CS2 5v5 с фактическим размером выборки. Текущий ELO и отдельные переключатели показателей. |
+| Aura Rating, Borealis и MVP | Aura Rating по недавней выборке до матча и по итогам текущего матча после завершения. Внешнее свечение с регулируемой интенсивностью и отметка Aura MVP при наличии данных всех десяти игроков. |
+| Aura Predict и Aura Form | Предматчевая вероятность победы на основе доступных данных. После старта показывается сохранённый прогноз. Aura Form показывает динамику недавних результатов. |
+| Aura Rival | Общие встречи, результаты вместе и друг против друга и ссылки на матчи. До 100 проверенных матчей CS2 5v5 из истории текущего профиля. |
+| Aura Records | Девять личных рекордов, ссылки на матчи и фильтры на 30, 100 матчей и всю доступную историю. Постепенная загрузка, отмена и необязательные уведомления. |
+| ELO Forecast | Прогнозы на 5, 10 и 20 матчей, сценарии, интерактивный график и вероятность достижения выбранного ELO к концу серии. |
+| Подключение API | Встроенный HTTPS-прокси, общий кэш и индикатор доступности. Ключ FACEIT хранится только на сервере. |
 
-Отсутствующие поля отображаются как `N/A`. Peak ELO использует доступные значения из истории. ELO Forecast требует данных об изменениях ELO в победах и поражениях. В зависимости от ответа FACEIT некоторые профили или соревнования могут не предоставлять нужные поля.
+![Настройки оформления FaceitAura в Chromium, русский интерфейс](docs/images/settings-ru.png)
 
-Если сервер статистики недоступен, откройте **Статистика → Итоги** в завершённом матчруме. Из полной таблицы FACEIT расширение проверяет счёт, убийства, смерти, ADR и убийства за раунд всех десяти игроков. Из этих данных рассчитываются Aura Rating, Aura Borealis и MVP. Итоговые оценки сохраняются при переходе в обзор этого матча в той же вкладке для однозначно сопоставленных игроков. Для истории матчей и предматчевой статистики нужен прокси.
+## Установка и обновление
 
-История и стабильные данные кэшируются на 12 минут. Статус текущего матчрума и свежие итоговые данные имеют короткий кэш в 25 секунд для отслеживания карты, завершения матча и публикации результатов. Смена страницы отменяет ненужные запросы, одинаковые запросы обслуживаются совместно, ответ `429` приостанавливает новые вызовы до срока из `Retry-After`.
+1. Скачайте **FaceitAura.zip** из [релизов GitHub](https://github.com/maksimmajboroda29-ctrl/FaceitAura/releases) и распакуйте архив.
+2. Откройте `chrome://extensions` в Chrome или `edge://extensions` в Edge и включите **Режим разработчика**.
+3. Нажмите **Загрузить распакованное расширение** и выберите папку `faceitaura`, в которой находится `manifest.json`.
+4. Откройте FACEIT. Настройки доступны через значок FaceitAura в браузере. Для персональной статистики расширение использует текущий профиль FACEIT. Дополнительный аккаунт и API-ключ пользователю не нужны.
 
-## Развёртывание сервера для автоматического подключения
+Для обновления замените файлы в уже подключённой папке, нажмите **Перезагрузить** у расширения и обновите открытые вкладки FACEIT. Использование того же пути сохраняет локальные настройки Chromium. В разделе **Оформление** можно дополнительно экспортировать тему и обои.
 
-Нужны Node.js 22+, действующий серверный ключ [FACEIT App Studio](https://developers.faceit.com/) и HTTPS-домен оператора. Пользователи пакета получают доступ без ввода ключа и регистрации в расширении. Сам пакет содержит публичный адрес сервера.
+## Известные ограничения
 
-1. В настройках процесса на сервере задайте `FACEIT_DATA_KEY`. Остальные переменные перечислены в [proxy/server.env.example](proxy/server.env.example). При использовании файла скопируйте пример в защищённый локальный `proxy/.env` и заполните значение только там.
-2. Из папки проекта запустите `node proxy/server.mjs`, если окружение задаёт хостинг. Для локального файла используйте `node --env-file=proxy/.env proxy/server.mjs`. Процесс по умолчанию принимает локальные соединения на `127.0.0.1:8787`.
-3. Настройте DNS и HTTPS-шлюз для пути `/faceit/*`. [Пример Caddyfile](proxy/Caddyfile.example) подходит, когда Caddy и Node.js запущены на одном сервере. Поменяйте домен примера на свой и запустите `caddy run --config Caddyfile`. При настройке `FACEITAURA_TRUST_LOCAL_PROXY=1` HTTPS-шлюз должен подставлять `X-FaceitAura-Client-IP` из IP соединения, перезаписывая входящий заголовок.
-4. Проверьте `curl.exe -fsS https://stats.example.com/faceit/status` со своим доменом. Сервер возвращает `status: ok` только после успешного ответа FACEIT на запрос игры CS2. При неверном или отозванном ключе возвращается HTTP 503 с ошибкой `upstream-auth`.
-5. Соберите пакет, подставив адрес своего сервера:
+- История, ELO и отдельные показатели зависят от того, что предоставляет FACEIT Data API. Отсутствующее значение отображается как недоступное. Во время сезонной калибровки численный прогноз ELO скрывается, если нет подтверждённого текущего значения.
+- Прогнозы экспериментальные. Если исторических изменений ELO недостаточно, ELO Forecast явно указывает условные ±25 ELO для исходов без достаточной выборки. Aura Predict не восстанавливает предматчевый прогноз задним числом.
+- Архивные фильтры ограничены историей, доступной через API. Часть статистики может отсутствовать на старых матчах. Для подтверждения Aura MVP данные всех десяти участников должны быть пригодны для расчёта.
+- Бесплатный Render может засыпать после простоя. Первый запрос может занять около минуты. Страница показывает состояние запуска и учитывает `Retry-After`. [Документация Render](https://render.com/docs/free)
 
-```powershell
-npm.cmd run package:extension -- https://stats.example.com/faceit
-```
-
-Команда напечатает путь к папке `dist/faceitaura`, которую нужно передать пользователям или загрузить в Chrome или Edge. Для повторной сборки можно указать новую папку вторым аргументом. Базовый исходный пакет без адреса показывает, что сервер не настроен. Свой сервер можно добавить для уже установленной копии через **Statistics / Статистика → Свой сервер**.
-
-Сервер обслуживает только разрешённые GET-маршруты, объединяет одинаковые запросы, кэширует ответы и ограничивает общий поток, нагрузку с одного IP и число одновременных запросов. Выставьте `FACEITAURA_PROXY_LIMIT` и `FACEITAURA_CLIENT_LIMIT` согласно квоте ключа и ожидаемой нагрузке. В нескольких экземплярах лимиты и кэш процесса независимы. Для такой выкладки общий лимит нужно настроить на шлюзе. Прежняя поддержка частного прокси с `FACEITAURA_PROXY_TOKENS` доступна для ручной настройки закрытого сервера.
-
-## Проверки
-
-### Бесплатное развёртывание на Render
-
-1. Войдите в [FACEIT Developer Portal](https://developers.faceit.com/). Откройте App Studio, создайте приложение, затем в его разделе API Keys создайте серверный ключ. Сохраните ключ для шага 3. [Документация ключей FACEIT](https://docs.faceit.com/getting-started/authentication/api-keys/)
-2. Поместите проект в свой репозиторий. В Render выберите **New → Blueprint**, подключите репозиторий и проверьте, что для сервиса из `render.yaml` выбран план Free. [Условия плана Free](https://render.com/docs/free)
-3. Введите ключ в секретную переменную `FACEIT_DATA_KEY` в Render. Запустите развёртывание. Когда сервис получит HTTPS-адрес, проверьте `curl.exe -fsS https://ИМЯ.onrender.com/faceit/status`. Ожидаемый признак успешной проверки — JSON с `"status":"ok"`.
-4. Выполните `npm.cmd run package:extension -- https://ИМЯ.onrender.com/faceit`. Загрузите полученную папку `dist/faceitaura` через меню расширений браузера. Адрес сервера берётся из сборки, а состояние подключения отображается в разделе **Статистика**.
-
-Бесплатный сервис Render засыпает после 15 минут без запросов. Первый запрос после паузы может занять около минуты. Прокси повторно использует кэш и ограничивает общий поток запросов к FACEIT. При работе через Render лимит клиента по умолчанию применяется к адресу TCP-соединения, поэтому у нескольких посетителей за одним шлюзом он может быть общим.
+## Сборка и сервер
 
 ```powershell
-npm.cmd ci
-npm.cmd test
-npx.cmd playwright-core install chromium
-npm.cmd run test:browser
+npm ci
+npx playwright-core install chromium
+npm test
+npm run test:browser
+npm run package:extension -- https://faceitaura-proxy.onrender.com/faceit dist/faceitaura
+node tests/performance.mjs dist/faceitaura 120 1
 ```
 
-Браузерный сценарий устанавливает сборку с адресом тестового прокси в отдельный временный профиль. Он подменяет ответы сайта и API только в тесте, включая строгую CSP, временную ошибку сервера и ограничение частоты. Для проверки установки в локальном Chrome или Edge используйте `node tests/install.mjs` с абсолютными путями к исполняемым файлам браузеров.
+Сборщик принимает новый путь вывода. Скрипт производительности проверяет 100 SPA-переходов и измеряет нагрузку Chromium на тестовых данных. Последний аргумент задаёт множитель замедления CPU.
 
-### Проверка на настоящем FACEIT
+Для отдельного прокси задайте `FACEIT_DATA_KEY` в окружении сервера и запустите `node proxy/server.mjs`. Локальный запуск по умолчанию слушает `127.0.0.1:8787`. Для расширения нужен доступный ему HTTPS-адрес с префиксом `/faceit`. Переменные перечислены в [шаблоне окружения](proxy/server.env.example), бесплатный сервис описан в [render.yaml](render.yaml). `/faceit/status` сообщает `ok` после проверки официального API.
 
-В установленном Chrome на публичном завершённом матче подтверждены десять элементов состава, десять оценок в таблице FACEIT, эффект Borealis и одна корона Aura MVP. На том же матче проверены русские подписи меню, фон, матовое стекло и акцент основной кнопки. Поиск элементов опирается на проверенные нативные компоненты FACEIT в [adapter.js](extension/content/adapter.js) и [scoreboard.js](extension/content/scoreboard.js).
+Использование данных, сроки кэширования и параметры доступа описаны в [PRIVACY.md](PRIVACY.md). Материалы для магазина и обоснование разрешений находятся в [STORE.md](STORE.md).
 
-Для проверки истории и предматчевого прогноза на реальном API нужен развёрнутый прокси с действующим серверным ключом. В проверенном профиле адрес прокси отсутствует.
+## English
+
+FaceitAura is an independent Chrome and Edge extension that adds themes and match analytics to FACEIT CS2. It is not affiliated with, endorsed by, or supported by FACEIT.
+
+### Features
+
+| Feature | What it does |
+| --- | --- |
+| Custom Wallpapers | Built-in Sakura at Dusk theme, custom JPG, PNG, WebP and GIF backgrounds, plus dimming, blur, accent and corner controls. |
+| Glass UI and Clean UI | Adjustable translucent surfaces. Clean UI removes the large Premium banner and its space on the home page. |
+| Matchroom stats | AVG Kills, K/D, K/R, ADR, HS% and win rate over the last 30 completed CS2 5v5 matches, with the actual sample size. Current ELO and individual metric toggles. |
+| Aura Rating, Borealis and MVP | Recent Aura Rating before a match and match Aura Rating after completion. Adjustable external glow and an Aura MVP badge when all ten players have sufficient data. |
+| Aura Predict and Aura Form | Pre-match win probabilities based on available data and a saved projection after the match starts. Aura Form summarizes recent performance. |
+| Aura Rival | Shared matches, teammate and opponent results, and matchroom links. Up to 100 verified CS2 5v5 matches from the current profile's history. |
+| Aura Records | Nine personal records, matchroom links and filters for 30, 100 or all available matches. Progressive loading, cancellation and optional notifications. |
+| ELO Forecast | Five-, ten- and twenty-match scenarios, an interactive chart and the chance of finishing a series at or above a chosen ELO. |
+| API connection | Built-in HTTPS proxy, shared caching and a connection indicator. The FACEIT key is kept on the server. |
+
+![FaceitAura appearance settings in Chromium, English interface](docs/images/settings-en.png)
+
+### Install and update
+
+1. Download and extract **FaceitAura.zip** from [GitHub Releases](https://github.com/maksimmajboroda29-ctrl/FaceitAura/releases).
+2. Open `chrome://extensions` or `edge://extensions` and enable **Developer mode**.
+3. Choose **Load unpacked** and select the `faceitaura` folder containing `manifest.json`.
+4. Open FACEIT. Use the FaceitAura browser icon for settings. Personal stats use your current FACEIT profile. You do not need an extra account or a FACEIT API key.
+
+To update, replace the files in the currently loaded folder, click **Reload** for the extension and refresh open FACEIT tabs. Keeping the same folder path preserves the local Chromium settings. You can also export your theme and wallpaper from **Appearance**.
+
+### Limitations
+
+- Match history, ELO and individual metrics depend on FACEIT Data API coverage. Missing values are shown as unavailable. If FACEIT withholds current ELO during calibration, numerical ELO projections are hidden.
+- The forecasts are experimental. ELO Forecast discloses a ±25 ELO assumption for outcomes without enough observed changes. Aura Predict does not backfill a pre-match forecast after the match starts.
+- The archive is limited to history that the API makes available. Some older matches lack complete stats, and verifying Aura MVP requires usable data for all ten players.
+- The free Render service can sleep when idle. It may take about a minute to start. Loading states and retry timing account for this. [Render documentation](https://render.com/docs/free)
+
+### Build, proxy and privacy
+
+Run `npm ci`, `npx playwright-core install chromium`, `npm test` and `npm run test:browser`. Build with `npm run package:extension -- https://faceitaura-proxy.onrender.com/faceit dist/faceitaura`. Use `node tests/performance.mjs dist/faceitaura 120 1` for the 100-transition Chromium benchmark.
+
+To run a separate proxy, set the server-side `FACEIT_DATA_KEY` and start `node proxy/server.mjs`. The local default is `127.0.0.1:8787`. The extension needs a reachable HTTPS endpoint with the `/faceit` prefix. See [render.yaml](render.yaml) and the [environment template](proxy/server.env.example). `/faceit/status` verifies upstream connectivity.
+
+See [PRIVACY.md](PRIVACY.md) for local storage and proxy data handling and [STORE.md](STORE.md) for store descriptions and permission details.

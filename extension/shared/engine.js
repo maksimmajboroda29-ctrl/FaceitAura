@@ -49,10 +49,7 @@ export function outcomes(matches) {
   return matches.filter(match => typeof match.won === "boolean").map(match => Number(match.won));
 }
 
-export function summarize(matches) {
-  const recent = matches.slice(0, 20);
-  const rated = matches.filter(match => Number.isFinite(match.rating)).slice(0, 20);
-  const aura = mean(rated.map(match => match.rating));
+export function summarizeRecent(recent) {
   return {
     games: recent.length,
     kills: mean(recent.map(match => match.kills)),
@@ -61,7 +58,16 @@ export function summarize(matches) {
     adr: mean(recent.map(match => match.adr)),
     hs: mean(recent.map(match => match.hs)),
     winrate: mean(outcomes(recent)),
-    results: recent.slice(0, 5).map(match => match.won),
+    results: recent.slice(0, 5).map(match => match.won)
+  };
+}
+
+export function summarize(matches) {
+  const recent = matches.slice(0, 20);
+  const rated = matches.filter(match => Number.isFinite(match.rating)).slice(0, 20);
+  const aura = mean(rated.map(match => match.rating));
+  return {
+    ...summarizeRecent(recent),
     aura: aura === null ? null : Math.round(aura * 100) / 100,
     auraCount: rated.length,
     form: analyzeForm(recent)
@@ -117,128 +123,4 @@ export function matchMvp(players, rosterIds) {
   entries.sort((a, b) => b.rating - a.rating || b.adr - a.adr ||
     b.kills / b.rounds - a.kills / a.rounds || a.id.localeCompare(b.id));
   return entries[0].id;
-}
-
-function factor(a, b, scale) {
-  if (a.length === 0 || b.length === 0) return null;
-  const coverage = team => mean(team.map(metric => metric ? metric.coverage : 0));
-  const reliability = Math.min(coverage(a), coverage(b));
-  if (!reliability) return null;
-  const average = team => mean(team.filter(Boolean).map(metric => metric.value));
-  return { edge: Math.tanh((average(a) - average(b)) / scale), reliability };
-}
-
-export function predictTeams(a, b) {
-  const factors = [
-    [0.35, "elo", 350], [0.30, "aura", 2], [0.20, "map", 0.30],
-    [0.10, "form", 0.45], [0.05, "synergy", 0.55]
-  ];
-  let weightedEdge = 0;
-  let weights = 0;
-  let reliability = 0;
-  for (const [weight, key, scale] of factors) {
-    const signal = factor(a.map(player => player[key]), b.map(player => player[key]), scale);
-    if (!signal) continue;
-    weightedEdge += weight * signal.edge;
-    weights += weight;
-    reliability += weight * signal.reliability;
-  }
-  const confidence = reliability >= 0.8 ? "High Confidence" :
-    reliability >= 0.5 ? "Medium Confidence" : "Low Confidence";
-  if (reliability < 0.24) return { a: null, b: null, confidence };
-  const advantage = 350 * (weightedEdge / weights) * reliability;
-  const magnitude = Math.round(Math.abs(advantage));
-  const tenths = 500 + Math.sign(advantage) * magnitude;
-  return { a: tenths / 10, b: (1000 - tenths) / 10, confidence };
-}
-
-export function forecastElo(current, matches, horizon) {
-  if (![5, 10, 20].includes(horizon) || !Number.isFinite(current)) return null;
-  const recent = matches.slice(0, 50);
-  const results = outcomes(recent);
-  const wins = results.reduce((sum, result) => sum + result, 0);
-  const changes = eloChanges(recent);
-  const positive = changes.filter(change => change.won).map(change => change.value);
-  const negative = changes.filter(change => !change.won).map(change => change.value);
-  if (positive.length < 2 || negative.length < 2) return null;
-
-  // A Beta(6, 6) prior adds uncertainty about opponents and shrinks short samples.
-  const alpha = wins + 6;
-  const beta = results.length - wins + 6;
-  const pWin = alpha / (alpha + beta);
-  const gain = mean(positive);
-  const loss = mean(negative);
-  const maxChange = Math.max(...changes.map(change => Math.abs(change.value)));
-  const stepSize = Math.max(1, Math.ceil(maxChange / 30));
-  // Bounded ELO buckets keep the observed-delta distribution tractable.
-  const kernel = values => {
-    const counts = new Map();
-    for (const value of values) {
-      const bucket = Math.sign(value) * Math.round(Math.abs(value) / stepSize);
-      counts.set(bucket, (counts.get(bucket) ?? 0) + 1 / values.length);
-    }
-    return counts;
-  };
-  const kernels = [kernel(negative), kernel(positive)];
-  // Integrate the win rate by tracking the number of simulated wins.
-  let byWins = [new Map([[0, 1]])];
-  for (let game = 0; game < horizon; game += 1) {
-    const next = Array.from({ length: game + 2 }, () => new Map());
-    for (const [won, scores] of byWins.entries()) {
-      const chance = (alpha + won) / (alpha + beta + game);
-      for (const [delta, mass] of scores) {
-        for (const [win, options] of kernels.entries()) {
-          const target = next[won + win];
-          for (const [step, weight] of options) {
-            const total = delta + step;
-            target.set(total, (target.get(total) ?? 0) + mass * weight * (win ? chance : 1 - chance));
-          }
-        }
-      }
-    }
-    byWins = next;
-  }
-  const distribution = new Map();
-  for (const scores of byWins) {
-    for (const [delta, mass] of scores) distribution.set(delta, (distribution.get(delta) ?? 0) + mass);
-  }
-  const ordered = [...distribution].sort(([a], [b]) => a - b);
-  let accumulated = 0;
-  let lower = null;
-  let upper = null;
-  let increase = 0;
-  for (const [delta, mass] of ordered) {
-    if (delta > 0) increase += mass;
-    accumulated += mass;
-    if (accumulated >= 0.1) lower ??= current + delta * stepSize;
-    if (accumulated >= 0.9) upper ??= current + delta * stepSize;
-  }
-  const change = Math.round(horizon * (pWin * gain + (1 - pWin) * loss));
-  return {
-    expected: current + change, change, increase: clamp(increase, 0, 1),
-    lower, upper, samples: changes.length
-  };
-}
-
-export function predictionInputs(team, map) {
-  return team.players.map(player => {
-    const summary = player.summary;
-    const elo = player.elo;
-    const mapStats = player.maps?.[map];
-    const result = summary?.results.filter(value => typeof value === "boolean");
-    const synergy = player.synergy;
-    return {
-      elo: Number.isFinite(elo) ? { value: elo, coverage: 1 } : null,
-      aura: Number.isFinite(summary?.aura) ? {
-        value: 5.5 + (summary.aura - 5.5) * (Number.isFinite(elo)
-          ? clamp(1 + (elo - 1800) / 2400, 0.45, 1.2) : 0.65),
-        coverage: summary.auraCount / 20 * (Number.isFinite(elo) ? 1 : 0.55)
-      } : null,
-      map: mapStats ? { value: (mapStats.wins + 4) / (mapStats.n + 8), coverage: Math.min(1, mapStats.n / 15) } : null,
-      form: result?.length ? {
-        value: (result.filter(Boolean).length + 2) / (result.length + 4), coverage: result.length / 5
-      } : null,
-      synergy
-    };
-  });
 }

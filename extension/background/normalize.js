@@ -38,9 +38,9 @@ function line(stats, { rounds, won } = {}) {
   const adr = metric(stats.ADR ?? stats["Average Damage per Round"]);
   const hs = metric(stats["Headshots %"]);
   const values = {
-    kills, deaths, adr, hs: hs <= 100 ? hs : null, headshots: metric(stats.Headshots),
+    kills, deaths, adr, hs: hs <= 100 ? hs : null, headshots: metric(stats.Headshots), assists: metric(stats.Assists),
     rounds: rounds ?? (metric(stats.Rounds) || fromScore(stats.Score ?? stats["Final Score"])),
-    won: won ?? result(stats)
+    won: won ?? result(stats), elo: metric(stats.Elo ?? stats.ELO) || null
   };
   return { ...values, rating: calculateAuraRating(values) };
 }
@@ -55,7 +55,8 @@ function combine(lines, won) {
     ? lines.reduce((sum, stats) => sum + stats.adr * stats.rounds, 0) / rounds : null;
   const hs = headshots !== null && kills > 0 ? 100 * headshots / kills :
     lines.length === 1 ? lines[0].hs : null;
-  const values = { kills, deaths: total("deaths"), rounds, adr, hs, won };
+  const winrate = lines.every(stats => typeof stats.won === "boolean") ? mean(lines.map(stats => Number(stats.won))) : null;
+  const values = { kills, deaths: total("deaths"), assists: total("assists"), rounds, adr, hs, won, winrate, elo: lines.at(-1).elo };
   return { ...values, rating: calculateAuraRating(values) };
 }
 
@@ -90,10 +91,17 @@ export function normalizeHistory(payload, history = []) {
       ? Math.max(wins, losses) >= Math.ceil(seriesLength / 2) : true;
     const won = wins + losses === rows.length && wins !== losses ? wins > losses : null;
     const date = timestamp(known?.finished_at) ?? timestamp(first["Match Finished At"]);
+    const roster = Object.values(known?.teams ?? {}).map(team => team.players ?? team.roster ?? []);
+    const knownFiveVsFive = roster.length === 2 && roster.every(players => players.length === 5);
+    const fiveVsFive = rows.every(row => {
+      const mode = String(row["Game Mode"] ?? "").toLowerCase().replace(/\s/g, "");
+      const game = String(row.Game ?? "cs2").toLowerCase();
+      return game === "cs2" && (mode ? mode === "5v5" : knownFiveVsFive);
+    });
     const maps = rows.map(row => ({ map: mapKey(row.Map), won: result(row) }));
     const stats = complete ? combine(rows.map(row => line(row)), won) : line({});
     matches.push({
-      ...stats, id, date, maps, previousId: predecessors.get(id),
+      ...stats, id, date, maps, complete, fiveVsFive, previousId: predecessors.get(id),
       elo: complete ? metric(first["Elo"] ?? first.ELO) : null,
       eloDelta: complete ? number(first["Elo Change"] ?? first["ELO Change"] ?? first["Elo Delta"]) : null
     });
@@ -109,6 +117,11 @@ function matchMapsPlayed(match) {
 }
 
 export function normalizeMatch(payload) {
+  const status = String(payload?.status).toUpperCase();
+  const startedAt = timestamp(payload?.started_at);
+  const terminal = ["FINISHED", "CANCELLED", "CANCELED", "ABORTED"].includes(status);
+  const phase = terminal || ["ONGOING", "LIVE", "STARTED"].includes(status) || (startedAt && startedAt <= Date.now())
+    ? "closed" : ["READY", "CONFIGURING", "UPCOMING", "VOTING"].includes(status) ? "prematch" : "unknown";
   const teams = ["faction1", "faction2"].map(key => {
     const team = payload?.teams?.[key];
     const players = team?.roster ?? team?.players ?? [];
@@ -116,8 +129,9 @@ export function normalizeMatch(payload) {
       key, id: team?.faction_id ?? team?.team_id, name: team?.name,
       players: players.flatMap(player => {
         const id = player.player_id ?? player.id;
+        const eloPending = number(player.faceit_elo) === 0 || number(player.game_skill_level ?? player.skill_level) === 0;
         return ID.test(id ?? "") && typeof player.nickname === "string"
-          ? [{ id, nickname: player.nickname, elo: metric(player.faceit_elo),
+          ? [{ id, nickname: player.nickname, elo: eloPending ? null : metric(player.faceit_elo) || null, eloPending,
             avatar: typeof player.avatar === "string" ? player.avatar : undefined }] : [];
       })
     };
@@ -125,8 +139,7 @@ export function normalizeMatch(payload) {
   const pick = payload?.voting?.map?.pick;
   return {
     id: payload?.match_id, game: payload?.game, teams,
-    finished: String(payload?.status).toUpperCase() === "FINISHED",
-    terminal: ["FINISHED", "CANCELLED", "ABORTED"].includes(String(payload?.status).toUpperCase()),
+    finished: status === "FINISHED", terminal, phase, startedAt,
     date: timestamp(payload?.finished_at), winner: payload?.results?.winner,
     expectedMaps: matchMapsPlayed(payload),
     map: Array.isArray(pick) && pick.length === 1 ? mapKey(pick[0]) : ""
@@ -169,18 +182,4 @@ export function normalizeMatchStats(payload, match) {
     results[id] = { id, ...combine(lines, resolved) };
   }
   return results;
-}
-
-export function mapEvidence(payload) {
-  const mapStats = {};
-  for (const segment of payload?.segments ?? []) {
-    if (String(segment.type).toLowerCase() !== "map") continue;
-    const map = mapKey(segment.label);
-    const n = metric(segment.stats?.Matches);
-    const rate = metric(segment.stats?.["Win Rate %"]);
-    if (map && n > 0 && rate !== null && rate <= 100 && (!mapStats[map] || n > mapStats[map].n)) {
-      mapStats[map] = { n, wins: n * rate / 100 };
-    }
-  }
-  return mapStats;
 }

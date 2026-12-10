@@ -10,6 +10,8 @@ const cardSelector = [
   "[data-testid='roster-player']", "li"
 ].join(",");
 const nicknameSelector = "[data-testid='player-nickname'],[data-testid='player-name']";
+export const mainSelector = "main,[role='main'],#main-content,#content,[data-testid='matchroom']";
+export const inactiveRegion = "[aria-hidden='true'],[inert]";
 export const faceitNickname = "[class*='Nickname__Name-']";
 export const nativeRoster = "[class*='Roster__Wrapper-']";
 export const nativeCard = nativeRoster + " [class*='ListContentPlayer__Background-']";
@@ -28,6 +30,23 @@ function avatarOf(node) {
   return avatarKey(node.querySelector("img[class*='Avatar__Image-']")?.getAttribute("src"));
 }
 
+export function nativeElo(card) {
+  const icon = card.querySelector("img[alt='elo' i],[role='img'][aria-label='elo' i]");
+  if (!icon) return [];
+  const numeric = node => /^\s*\d(?:[\d \u00a0\u202f,.]*\d)?\s*$/.test(node?.textContent ?? "");
+  for (let node = icon; node !== card && node !== card.parentElement; node = node.parentElement) {
+    const next = node.nextElementSibling;
+    if (numeric(next) && next.matches("span,div") && !next.querySelector("img,svg,button,a")) return [node, next];
+    const parent = node.parentElement;
+    if (parent === card || !parent?.matches("span,div")) break;
+    if (numeric(parent) && !parent.querySelector("button,a") && parent.querySelectorAll("img,[role='img']").length === 1) {
+      return [parent];
+    }
+    if (parent.children.length > 1 || parent.textContent.trim()) break;
+  }
+  return [];
+}
+
 export function roomRoute(path = location.pathname) {
   const parts = path.split("/").filter(Boolean);
   const index = parts.indexOf("room");
@@ -44,7 +63,15 @@ export function pageLanguage(fallback) {
 }
 
 export function mainRegion() {
-  return document.querySelector("main,[role='main'],#main-content,#content,[data-testid='matchroom']");
+  const primary = document.querySelector(mainSelector);
+  if (!roomRoute()) return primary;
+  const roomContent = nativeRoster + "," + nativeScoreboard + ",[data-testid='matchroom-summary']";
+  if (primary && !primary.closest(inactiveRegion) && primary.querySelector(roomContent)) return primary;
+  for (const marker of document.querySelectorAll(roomContent)) {
+    const region = marker.closest(mainSelector);
+    if (region && !region.closest(inactiveRegion) && marker.getClientRects().length) return region;
+  }
+  return primary;
 }
 
 export function sidebar() {
@@ -71,6 +98,12 @@ function fromLink(link) {
 }
 
 export function accountNickname() {
+  const accountRow = document.querySelector("[class$='_accountRow'],[class*='_accountRow ']");
+  const profileButton = accountRow?.querySelector("button[data-base-ui-click-trigger][aria-haspopup='dialog']" +
+    ":is([class$='_profileLink'],[class*='_profileLink '])");
+  const visibleNickname = profileButton?.querySelector("[class$='_nickname'],[class*='_nickname ']")?.textContent.trim();
+  if (NICKNAME.test(visibleNickname ?? "")) return visibleNickname;
+
   const owner = "[data-testid='my-profile-link'],[data-testid='current-user'],[data-testid='account-menu']," +
     "[data-testid='user-menu'],[data-testid='user-avatar-menu'],[data-testid='user-profile-menu']," +
     "[data-testid='my-profile'],header a[aria-label='My profile' i],header a[aria-label='Мой профиль' i]";
@@ -104,6 +137,14 @@ export function selectedMap() {
   const value = item?.getAttribute("data-map-name") ?? item?.querySelector("img[alt]")?.alt ?? item?.textContent;
   return typeof value === "string"
     ? value.trim().toLowerCase().replace(/^de_/, "").replace(/[^a-z0-9]/g, "") : "";
+}
+
+export function rosterFingerprint() {
+  const rosters = [...mainRegion()?.querySelectorAll(nativeRoster) ?? []].filter(node => node.getClientRects().length);
+  if (rosters.length !== 2) return "";
+  const names = rosters.map(roster => [...roster.querySelectorAll(faceitNickname)]
+    .map(node => node.textContent.trim().toLowerCase()).sort());
+  return names.every(team => team.length === 5) && new Set(names.flat()).size === 10 ? JSON.stringify(names) : "";
 }
 
 export function rosterCards(teams) {
@@ -187,4 +228,15 @@ export function noticeHost() {
   if (!main) return null;
   const explicit = main.querySelector("[data-testid='matchroom-summary'],[data-testid='matchroom-content']");
   return explicit ?? main;
+}
+
+export function predictionHost() {
+  const main = mainRegion();
+  const grid = main?.querySelector("[class*='styles__Grid-sc-defb941-']");
+  if (grid) {
+    const columns = [...grid.children].filter(node => node.matches("[class*='styles__Column-sc-defb941-']"));
+    if (columns.length === 3 && [columns[0], columns[2]].every(column => column.querySelector(nativeRoster)) &&
+      !columns[1].querySelector(nativeRoster)) return columns[1];
+  }
+  return noticeHost();
 }

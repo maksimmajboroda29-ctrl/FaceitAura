@@ -1,5 +1,7 @@
 import { FaceitApi } from "./api.js";
 import { createService } from "./service.js";
+import { predictionStore } from "./predictions.js";
+import { recordChanges } from "./personal-records.js";
 import { read, write, remove, clear, pruneExpired } from "./db.js";
 import { DEFAULTS, sanitize, pickTheme, THEME_KEYS, decodeImage, encodeImage } from "../shared/config.js";
 import { DEFAULT_PROXY } from "./proxy-config.js";
@@ -129,7 +131,11 @@ async function handle(message, sender) {
     const blob = await read("wallpaper", settings.wallpaper);
     return { revision: settings.wallpaper, image: await encodeImage(blob) };
   }
-  if (message.type === "open-settings" && isContent) return chrome.runtime.openOptionsPage();
+  if (message.type === "open-settings" && isContent) {
+    const section = ["statistics", "prediction"].includes(message.section) ? message.section : "statistics";
+    await chrome.tabs.create({ url: chrome.runtime.getURL("settings/index.html#" + section) });
+    return true;
+  }
   if (!isSettings) return undefined;
 
   return serialize(async () => {
@@ -163,7 +169,7 @@ async function handle(message, sender) {
       case "import": {
         const theme = message.theme;
         if (theme?.format !== "faceitaura-theme" || !theme.appearance ||
-          !THEME_KEYS.every(key => Object.hasOwn(theme.appearance, key))) throw new Error("theme");
+          !THEME_KEYS.every(key => ["glass", "panelBlur"].includes(key) || Object.hasOwn(theme.appearance, key))) throw new Error("theme");
         const image = theme.wallpaper == null ? null : decodeImage(theme.wallpaper);
         return storeTheme({ ...pickTheme(sanitize(theme.appearance)),
           builtinWallpaper: !image && theme.builtinWallpaper === true }, image, current);
@@ -196,24 +202,23 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   }));
 });
 
-const updateRecords = (id, entries) => serialize(async () => {
-  const previous = await read("records", id) ?? {};
-  const maxima = { ...previous };
-  const improved = [];
-  for (const [key, entry] of Object.entries(entries)) {
-    if (!entry || !Number.isFinite(entry.value)) continue;
-    if (Number.isFinite(previous[key]) && entry.value > previous[key]) improved.push(key);
-    maxima[key] = Math.max(previous[key] ?? entry.value, entry.value);
-  }
-  await write("records", id, maxima);
+const updateRecords = (id, entries, { period, latest, notify, signal }) => serialize(async () => {
+  const key = "player:" + id;
+  const account = await read("records", key) ?? {};
+  signal.throwIfAborted();
+  const { stored, improved } = recordChanges(account, entries, { period, latest, notify });
+  await write("records", key, stored);
   return improved;
 });
+
+const predictions = predictionStore({ read, write, serialize });
 
 function serviceFor(connection) {
   const now = Date.now();
   if (now - prunedAt > 60_000) {
     prunedAt = now;
-    pruneExpired(now).catch(() => {});
+    pruneExpired(now, "api", 800).catch(() => {});
+    pruneExpired(now, "predictions").catch(() => {});
   }
   if (!proxyService || proxyService.revision !== connection.revision) {
     const api = new FaceitApi({
@@ -222,7 +227,7 @@ function serviceFor(connection) {
         write: (key, entry) => write("api", key, entry)
       }
     });
-    proxyService = { revision: connection.revision, api, service: createService(api, { update: updateRecords }) };
+    proxyService = { revision: connection.revision, api, service: createService(api, { update: updateRecords }, predictions) };
   }
   return proxyService;
 }
@@ -252,12 +257,17 @@ chrome.runtime.onConnect.addListener(port => {
         case "room":
           if (!content(port.sender)) return;
           result = await service.room(message.id, nickname, settings, signal,
-            data => publish({ progress: true, data }));
+            data => publish({ progress: true, data }), message.map, message.refreshRoster === true,
+            message.view === "scoreboard" ? "scoreboard" : "overview");
           break;
         case "records":
+          if (!settings.records || !content(port.sender)) throw new Error("disabled");
+          result = await service.records(nickname, message.period, settings.recordNotifications, signal,
+            data => publish({ progress: true, data }));
+          break;
         case "forecast":
-          if (!settings[message.type]) throw new Error("disabled");
-          result = await service.personal(nickname, message.type === "records", signal);
+          if (!settings.forecast || !content(port.sender)) throw new Error("disabled");
+          result = await service.personal(nickname, signal);
           break;
         case "verify":
           if (!trusted(port.sender)) return;

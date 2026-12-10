@@ -19,10 +19,14 @@ export function allowedEndpoint(path) {
   const player = players.exec(url.pathname);
   if (!player) return false;
   const limit = query.get("limit");
+  const until = query.get("to");
   if (player[1] === "/history") {
-    return query.size === 3 && query.get("game") === "cs2" &&
+    return (until === null ? query.size === 3 : query.size === 4 && /^\d{1,10}$/.test(until)) && query.get("game") === "cs2" &&
       /^\d{1,10}$/.test(query.get("from") ?? "") && /^(?:[1-9]\d?|100)$/.test(limit ?? "");
   }
-  if (player[1] === "/games/cs2/stats") return query.size === 1 && /^(?:[1-9]\d?|100)$/.test(limit ?? "");
+  if (player[1] === "/games/cs2/stats") {
+    return (until === null ? query.size === 1 : query.size === 2 && /^\d{13}$/.test(until)) &&
+      /^(?:[1-9]\d?|100)$/.test(limit ?? "");
+  }
   return query.size === 0;
 }

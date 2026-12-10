@@ -3,11 +3,13 @@ import { readFile, stat } from "node:fs/promises";
 import { setTimeout as pause } from "node:timers/promises";
 import test from "node:test";
 import {
-  calculateAuraRating, category, summarize, matchMvp, predictTeams, predictionInputs, forecastElo, eloChanges
+  calculateAuraRating, category, summarize, matchMvp, eloChanges
 } from "../extension/shared/engine.js";
+import { predictTeams } from "../extension/shared/predict.js";
 import { allowedEndpoint } from "../extension/shared/api-routes.js";
 import { DEFAULTS, decodeImage, encodeImage, sanitize } from "../extension/shared/config.js";
 import { FaceitApi } from "../extension/background/api.js";
+import { DEFAULT_PROXY } from "../extension/background/proxy-config.js";
 import { normalizeHistory, normalizeMatch, normalizeMatchStats } from "../extension/background/normalize.js";
 import { buildRecords, rivalry } from "../extension/background/service.js";
 import { createProxy } from "../proxy/server.mjs";
@@ -20,12 +22,24 @@ test("Manifest V3 entry points exist and permissions are scoped", async () => {
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ["storage", "scripting"]);
   assert.ok(!manifest.host_permissions.some(origin => origin.includes("open.faceit.com")));
+  assert.ok(manifest.host_permissions.includes(new URL(DEFAULT_PROXY).origin + "/*"));
   assert.equal(manifest.content_scripts[0].run_at, "document_start");
   const content = manifest.content_scripts.flatMap(item => [...item.js, ...(item.css ?? [])]);
   for (const file of [manifest.background.service_worker, manifest.action.default_popup, ...content]) {
     assert.ok((await stat(new URL(file, root))).isFile());
   }
   assert.ok((await stat(new URL("assets/sakura.webp", root))).size > 100_000);
+  assert.equal(manifest.description, "__MSG_extensionDescription__");
+  for (const language of ["en", "ru"]) {
+    const { extensionDescription } = JSON.parse(await readFile(new URL(`_locales/${language}/messages.json`, root), "utf8"));
+    assert.ok(extensionDescription.message.length > 0 && extensionDescription.message.length <= 132);
+  }
+  for (const size of [16, 32, 48, 128]) {
+    const icon = await readFile(new URL(manifest.icons[size], root));
+    assert.equal(icon.toString("ascii", 12, 16), "IHDR");
+    assert.equal(icon.readUInt32BE(16), size);
+    assert.equal(icon.readUInt32BE(20), size);
+  }
 });
 
 test("Aura formula matches the reference including zero deaths and invalid input", () => {
@@ -76,6 +90,10 @@ test("MVP can go to a losing player and requires all ten valid lines; ties use A
   const stats = normalizeMatchStats(scoreboard(), match);
   const roster = players.map(player => player.player_id);
   assert.equal(stats[playerId()].won, false);
+  assert.equal(stats[playerId()].winrate, 0);
+  assert.equal(stats[playerId(9)].winrate, 1);
+  assert.ok(stats[playerId()].hs > 70 && stats[playerId()].hs < 72);
+  assert.equal(stats[playerId()].elo, null);
   assert.equal(matchMvp(stats, roster), playerId());
   stats[playerId(1)] = { ...stats[playerId(1)], rating: stats[playerId()].rating, adr: 140 };
   assert.equal(matchMvp(stats, roster), playerId(1));
@@ -87,36 +105,37 @@ test("MVP can go to a losing player and requires all ten valid lines; ties use A
   assert.equal(matchMvp(stats, roster.slice(0, 9)), null);
 });
 
-test("Prediction is symmetric, map-sensitive and falls back when factors are missing", () => {
-  const make = (elo, wins) => predictionInputs({ players: Array.from({ length: 5 }, () => ({
-    elo, summary: { aura: 7.20, auraCount: 20, results: [true, false, true, true, false] },
-    maps: { mirage: { wins, n: 30 }, inferno: { wins: 30 - wins, n: 30 } }
-  })) }, "mirage");
-  const a = make(2200, 20);
-  const b = make(1800, 10);
-  assert.deepEqual(predictTeams(a, a), { a: 50, b: 50, confidence: "High Confidence" });
-  const predicted = predictTeams(a, b);
-  const swapped = predictTeams(b, a);
-  assert.equal(Math.round((predicted.a + predicted.b) * 10), 1000);
-  assert.equal(predicted.a, swapped.b);
-  assert.equal(predicted.b, swapped.a);
-  assert.ok(predicted.a > predictTeams(make(2200, 10), make(1800, 20)).a);
-  assert.equal(predictTeams([{ elo: a[0].elo }], [{ elo: b[0].elo }]).confidence, "Low Confidence");
-  assert.deepEqual(predictTeams([{}], [{}]), { a: null, b: null, confidence: "Low Confidence" });
-});
-
-test("ELO forecast uses observed gains and losses, returns a bounded chance and requires both outcomes", () => {
-  const matches = normalizeHistory(matchRows());
-  for (const horizon of [5, 10, 20]) {
-    const output = forecastElo(2020, matches, horizon);
-    assert.ok(output.increase >= 0 && output.increase <= 1);
-    assert.ok(output.lower < output.expected && output.upper > output.expected);
-    assert.equal(output.expected - 2020, output.change);
-    assert.equal(output.samples, 22);
-  }
-  assert.equal(forecastElo(2020, [], 5), null);
-  assert.equal(forecastElo(2020, matches.filter(match => match.won), 5), null);
-  assert.equal(forecastElo(null, matches, 5), null);
+test("Prediction uses ten players, is symmetric and reweights the available evidence", () => {
+  const make = (offset, elo, wins, count = 20, opponentEdge = 0) => ({ players: Array.from({ length: 5 }, (_, index) => ({
+    id: offset + index, elo, evidence: {
+      ratings: Array.from({ length: count }, () => ({ rating: 7.2, opponentEdge })),
+      form: [true, false, true, true, false].slice(0, count),
+      maps: count > 1 ? { mirage: { wins, n: 30 }, inferno: { wins: 30 - wins, n: 30 } } : {},
+      synergy: count > 1 ? { value: 0.2, coverage: 1 } : null
+    }
+  })) });
+  const equal = predictTeams([make(0, 2200, 20), make(5, 2200, 20)], "mirage");
+  assert.equal(equal.a, 50);
+  assert.equal(equal.b, 50);
+  assert.equal(equal.confidence, "High Confidence");
+  const a = make(0, 3200, 20);
+  const b = make(5, 1200, 10);
+  const predicted = predictTeams([a, b], "mirage");
+  assert.ok(predicted.a > 65);
+  assert.equal(Math.round(predicted.a * 10) + Math.round(predicted.b * 10), 1000);
+  assert.equal(predicted.a, predictTeams([b, a], "mirage").b);
+  assert.ok(predicted.a > predictTeams([a, b], "inferno").a);
+  const noMap = predictTeams([a, b], "");
+  assert.equal(noMap.confidence, "Medium Confidence");
+  assert.equal(noMap.factors.find(factor => factor.key === "map").effective, 0);
+  assert.ok(noMap.factors.find(factor => factor.key === "elo").effective > 0.35);
+  const placement = predictTeams([make(0, 0, 20, 20, 3), make(5, null, 10, 20, -3)], "mirage");
+  assert.equal(placement.confidence, "Medium Confidence");
+  assert.deepEqual(placement.factors[0].observed, [null, null]);
+  assert.equal(placement.factors[0].effective, 0);
+  assert.ok(placement.factors[1].edge > 0);
+  assert.equal(predictTeams([make(0, 2200, 0, 1), make(5, 1800, 0, 1)], "").a, null);
+  assert.equal(predictTeams([a, a], "mirage").a, null);
 });
 
 test("ELO differences across gaps in match history are not treated as single-match changes", () => {

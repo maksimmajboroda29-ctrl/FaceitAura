@@ -1,4 +1,4 @@
-import { category, forecastElo, predictionInputs, predictTeams } from "../shared/engine.js";
+import { category } from "../shared/engine.js";
 import { errorText, translator } from "../shared/i18n.js";
 import { MATCH_ID } from "../shared/api-routes.js";
 
@@ -40,9 +40,9 @@ export function navButton(feature, label, action) {
   return node;
 }
 
-const fixed = (value, digits = 0) => Number.isFinite(value) ? value.toFixed(digits) : "N/A";
+export const fixed = (value, digits = 0) => Number.isFinite(value) ? value.toFixed(digits) : "N/A";
 const percent = value => Number.isFinite(value) ? fixed(value * 100, 1) + "%" : "N/A";
-const signed = value => Number.isFinite(value) && value > 0 ? "+" + value : fixed(value);
+export const signed = value => Number.isFinite(value) && value > 0 ? "+" + value : fixed(value);
 const date = (value, language) => Number.isFinite(value)
   ? new Intl.DateTimeFormat(language, { dateStyle: "medium" }).format(value) : "N/A";
 
@@ -59,13 +59,6 @@ function aura(value, count, t) {
     const detail = count + "/20 · " + t(certainty);
     node.append(element("small", "fa-sample", detail));
   }
-  return node;
-}
-
-export function finalRatingBadge(value, t) {
-  const node = element("span", "fa-scoreboard-rating");
-  node.append(element("span", "fa-label", "Aura"), aura(value, null, t));
-  node.title = t("matchAura");
   return node;
 }
 
@@ -94,71 +87,131 @@ function list(items, className = "fa-metrics") {
   return node;
 }
 
-function metrics(player, t) {
-  const s = player.summary;
-  return [
-    ["ELO", fixed(player.elo)], [t("avgKills"), fixed(s?.kills, 1)], ["K/D", fixed(s?.kd, 2)],
-    ["K/R", fixed(s?.kr, 2)], ["ADR", fixed(s?.adr, 1)],
-    ["HS%", Number.isFinite(s?.hs) ? fixed(s.hs, 1) + "%" : "N/A"],
-    [t("winrate"), percent(s?.winrate)]
+function metrics(player, settings, t, showElo = true) {
+  if (!settings.statistics) return [];
+  const s = player.cardSummary;
+  const number = (value, digits = 0) => Number.isFinite(value) ? fixed(value, digits) : "—";
+  const percentage = value => Number.isFinite(value) ? percent(value) : "—";
+  const entries = [
+    ["showKills", t("avgKills"), number(s?.kills, 1)],
+    ["showKd", "K/D", number(s?.kd, 2)], ["showKr", "K/R", number(s?.kr, 2)], ["showAdr", "ADR", number(s?.adr, 1)],
+    ["showHs", "HS%", percentage(Number.isFinite(s?.hs) ? s.hs / 100 : null)],
+    ["showWinrate", t("winrate"), percentage(s?.winrate)]
   ];
+  if (showElo) entries.push(["showElo", t("currentElo"), number(player.currentElo)]);
+  return entries.filter(([key]) => settings[key]);
 }
 
-export function playerStats(player, model, settings, open) {
+function cardPeriod(player, t) {
+  const size = player.cardSummary?.games ?? 0;
+  return t("cardLastThirty") + (size < 30 ? " · " + size + "/30" : "");
+}
+
+export function playerStats(player, model, settings, hasNativeElo) {
   const t = translator(settings.language);
-  const node = owned(button("", open, "fa-player-stats"));
-  node.setAttribute("aria-label", player.nickname + " · " + t("roomStats"));
-  if (settings.statistics) {
-    const items = metrics(player, t);
-    items[6][0] = t("compactWinrate");
+  const items = metrics(player, settings, t, !hasNativeElo || Number.isFinite(player.currentElo));
+  const showRating = settings.rating && settings.showAura;
+  if (!items.length && !showRating) return null;
+  const node = owned(element("span", "fa-player-stats"));
+  if (items.length) {
+    const history = element("span", "fa-card-rolling");
+    history.dataset.period = "last-30";
     const grid = element("span", "fa-inline-metrics");
-    for (const [label, value] of items) {
+    for (const [key, label, value] of items) {
       const metric = element("span", "fa-inline-metric");
-      metric.append(element("span", "fa-inline-label", label), element("span", "fa-inline-value", value));
+      const short = key === "showWinrate" ? t("compactWinrate") : key === "showElo" ? "ELO" : label;
+      metric.dataset.metric = key;
+      metric.append(element("span", "fa-inline-label", short), element("span", "fa-inline-value", value));
+      metric.firstChild.title = label;
       grid.append(metric);
     }
-    node.append(grid);
+    history.append(element("span", "fa-label fa-card-period", cardPeriod(player, t)), grid);
+    node.append(history);
   }
-  if (settings.statistics || settings.rating) {
-    const footer = element("span", "fa-card-footer");
-    if (settings.statistics) footer.append(outcomes(player.summary?.results, t));
-    if (settings.rating) {
-      footer.append(element("span", "fa-label", "Aura"),
-        aura(player.summary?.aura, player.summary?.auraCount ?? 0, t));
-      if (model.finished) footer.append(element("span", "fa-label", t("matchAura")), aura(player.final?.rating, null, t));
-    }
-    node.append(footer);
-  } else node.textContent = "Aura Form";
+  if (showRating) {
+    const label = t(model.finished ? "matchAura" : "recentAura");
+    const rating = model.finished ? player.final?.rating : player.cardAura?.rating;
+    const score = aura(rating, null, t);
+    const corner = element("span", "fa-card-aura");
+    corner.dataset.metric = "showAura";
+    corner.dataset.auraPeriod = model.finished ? "match" : "last-20";
+    corner.title = label;
+    score.setAttribute("aria-label", label + " · " + fixed(rating, 2));
+    if (!Number.isFinite(rating)) score.textContent = "—";
+    corner.append(element("span", "fa-inline-label", "Aura"), score);
+    node.append(corner);
+  }
   return node;
 }
 
-export function prediction(model, settings, siteMap) {
+export function prediction({ result, phase, loading, error }, settings, openSettings) {
   const t = translator(settings.language);
-  const map = model.map || siteMap;
-  const [a, b] = model.teams;
-  const result = predictTeams(predictionInputs(a, map), predictionInputs(b, map));
   const node = owned(element("section", "fa-strip fa-prediction"));
+  node.id = "fa-aura-predict";
   node.setAttribute("aria-label", "Aura Predict");
   const header = element("div", "fa-strip-heading");
-  header.append(element("strong", "", "Aura Predict"),
-    element("span", "fa-label", [t("experimental"), t(result.confidence)].join(" · ")));
-  const numbers = element("div", "fa-predict-teams");
-  numbers.append(element("span", "", a.name || t("teamA")),
-    element("strong", "fa-predict-result", result.a === null ? t("insufficient") :
-      fixed(result.a, 1) + "%  |  " + fixed(result.b, 1) + "%"),
-    element("span", "", b.name || t("teamB")));
-  node.append(header, numbers);
+  header.append(element("strong", "", "Aura Predict"));
+  if (result) header.append(element("span", "fa-label", t(result.confidence)));
+  node.append(header);
+  const message = phase === "closed" ? t(result ? "predictFrozen" : "predictNoSnapshot") :
+    loading ? t("predictLoading") : result?.a === null || !result && !error ? t("predictUnavailable") : "";
+  if (message) {
+    const status = element("small", "fa-label fa-predict-status", message);
+    status.setAttribute("role", "status");
+    node.append(status);
+  }
+  if (error) {
+    const notice = element("div", "fa-strip-heading");
+    notice.append(element("small", "fa-label", errorText(error, t, settings.language)));
+    if (["no-api", "forbidden", "unauthorized", "upstream-auth"].includes(error.code)) {
+      notice.append(button(t("settings"), () => openSettings("statistics")));
+    }
+    node.append(notice);
+  }
+  if (!result) return node;
+
+  const names = [result.names?.[0] || t("teamA"), result.names?.[1] || t("teamB")];
+  const labels = { elo: "predictElo", aura: "recentAura", map: "predictMap", form: "predictForm", synergy: "together" };
+  const percent = new Intl.NumberFormat(settings.language, { style: "percent", minimumFractionDigits: 1,
+    maximumFractionDigits: 1 });
+  const display = (factor, index) => {
+    const value = result.factors.find(entry => entry.key === factor)?.observed[index];
+    if (!Number.isFinite(value)) return "—";
+    if (factor === "map" || factor === "form") return percent.format(value);
+    return value.toLocaleString(settings.language, { maximumFractionDigits: factor === "elo" ? 0 : 2 });
+  };
+  const summary = element("div", "fa-predict-summary");
+  const descriptor = key => element("span", "fa-label", t(labels[key]));
+  summary.append(element("span"), ...names.map(name => element("strong", "fa-predict-team", name)));
+  if (Number.isFinite(result.a)) {
+    summary.append(element("span", "fa-label", t("predictWin")), ...[result.a, result.b].map(chance =>
+      element("strong", "fa-predict-result", percent.format(chance / 100))));
+  }
+  node.append(summary);
   if (Number.isFinite(result.a)) {
     const track = element("div", "fa-track");
+    track.setAttribute("aria-hidden", "true");
     const fill = element("div", "fa-fill");
     fill.style.width = result.a + "%";
     track.append(fill);
     node.append(track);
   }
-  if (map) node.append(element("small", "fa-label fa-map", t("selectedMap") + " · " + map));
-  if (model.error && result.a === null) {
-    node.append(element("small", "fa-label", errorText(model.error, t, settings.language)));
+  const metrics = element("div", "fa-predict-summary");
+  for (const key of ["elo", "aura", "map", "form"]) {
+    metrics.append(descriptor(key), ...[0, 1].map(index => element("span", "fa-predict-metric", display(key, index))));
   }
+  node.append(metrics);
+  node.append(element("small", "fa-label", result.map ? t("selectedMap") + " · " +
+    result.map[0].toUpperCase() + result.map.slice(1) : t("predictNoMap")));
+  const details = element("details", "fa-predict-details");
+  details.append(element("summary", "", t("predictExplain")), element("p", "fa-label", t("predictMethod")));
+  const factors = element("ul", "fa-predict-factors");
+  for (const factor of result.factors) {
+    const used = factor.effective ? percent.format(factor.effective) : t("predictUnused");
+    factors.append(element("li", "", t(labels[factor.key]) + " · " + percent.format(factor.weight) + " → " + used));
+  }
+  details.append(factors);
+  node.append(details);
   return node;
 }
 
@@ -172,8 +225,8 @@ export function status(text, settingsAction) {
 export function warning(error, settings, openSettings) {
   const { language } = settings;
   const t = translator(language);
-  const fixable = ["no-api", "unauthorized", "forbidden", "nickname"].includes(error?.code);
-  return status(errorText(error, t, language), fixable ? button(t("settings"), openSettings) : null);
+  const fixable = ["no-api", "unauthorized", "forbidden", "upstream-auth", "nickname"].includes(error?.code);
+  return status(errorText(error, t, language), fixable ? button(t("settings"), () => openSettings("statistics")) : null);
 }
 
 export class Panel {
@@ -220,7 +273,7 @@ export class Panel {
   }
 }
 
-function formView(summary, t) {
+export function formView(summary, t) {
   const form = summary?.form;
   const panel = element("section", "fa-form");
   const title = element("h3", "", "Aura Form");
@@ -255,12 +308,14 @@ function formView(summary, t) {
 export function playerDetails(player, model, settings) {
   const t = translator(settings.language);
   const root = element("div", "fa-detail-stack");
-  if (settings.statistics) {
-    root.append(list([...metrics(player, t), [t("lastFive"), outcomes(player.summary?.results, t)]]));
+  const items = metrics(player, settings, t);
+  if (items.length) {
+    root.append(element("small", "fa-label", cardPeriod(player, t)), list(items.map(([, label, value]) => [label, value])));
+    root.append(list([[t("lastFive"), outcomes(player.cardSummary?.results, t)]]));
   }
   if (settings.rating) {
-    const ratings = [[t("recentAura"), aura(player.summary?.aura, player.summary?.auraCount ?? 0, t)]];
-    if (model.finished) ratings.unshift([t("matchAura"), aura(player.final?.rating, null, t)]);
+    const ratings = model.finished ? [[t("matchAura"), aura(player.final?.rating, null, t)]] :
+      [[t("recentAura"), aura(player.cardAura?.rating, player.cardAura?.count ?? 0, t)]];
     root.append(list(ratings));
   }
   if (settings.form) root.append(formView(player.summary, t));
@@ -269,21 +324,38 @@ export function playerDetails(player, model, settings) {
 
 export function rivalDetails(rival, coverage, language) {
   const t = translator(language);
-  return list([
+  const winRate = (wins, losses) => wins + losses > 0 ? percent(wins / (wins + losses)) : "—";
+  const root = element("div", "fa-detail-stack");
+  root.append(list([
+    [t("encounters"), String(rival.together + rival.opposed)],
     [t("together"), String(rival.together)], [t("opposed"), String(rival.opposed)],
     [t("allyWins"), String(rival.allyWins)], [t("rivalWins"), String(rival.wins)],
     [t("allyLosses"), String(rival.allyLosses)], [t("rivalLosses"), String(rival.losses)],
+    [t("allyRate"), winRate(rival.allyWins, rival.allyLosses)], [t("rivalRate"), winRate(rival.wins, rival.losses)],
     [t("lastEncounter"), date(rival.last, language)],
-    [t("historyRange"), date(coverage.from, language) + " – " + date(coverage.to, language) +
-      " · " + coverage.matches + " " + t("matches")]
-  ]);
+    [t("rivalSample"), String(coverage.matches) + "/100"]
+  ]));
+  if (coverage.unverified || coverage.limited || coverage.error || rival.encounters.some(match => match.won === null)) {
+    root.append(element("p", "fa-label", t("rivalUnknown")));
+  }
+  root.append(element("h3", "", t("rivalHistory")));
+  const history = element("ol", "fa-encounters");
+  for (const encounter of rival.encounters) {
+    const row = element("li", "fa-encounter");
+    const result = typeof encounter.won === "boolean" ? t(encounter.won ? "win" : "loss") : "—";
+    row.append(matchLink(encounter.id, language, date(encounter.date, language)),
+      element("span", "fa-label", t(encounter.together ? "together" : "opposed")),
+      element("span", encounter.won === true ? "fa-win-text" : encounter.won === false ? "fa-loss-text" : "", result));
+    history.append(row);
+  }
+  root.append(history);
+  return root;
 }
 
-function recordValue(key, entry, language) {
-  const value = fixed(entry?.value, key === "best" ? 2 : key === "highest" ? 1 : 0);
-  if (!MATCH_ID.test(entry?.id ?? "")) return value;
-  const link = element("a", "fa-record-link", value);
-  link.href = "/" + (language === "ru" ? "ru" : "en") + "/cs2/room/" + entry.id;
+function matchLink(id, language, label) {
+  if (!MATCH_ID.test(id ?? "")) return element("span", "", label);
+  const link = element("a", "fa-record-link", label);
+  link.href = "/" + (language === "ru" ? "ru" : "en") + "/cs2/room/" + id;
   return link;
 }
 
@@ -292,44 +364,32 @@ export function recordsView(data, settings, openSettings) {
   const root = element("div", "fa-detail-stack");
   root.append(element("p", "fa-label", data.player.nickname + " · " +
     t("personalSample") + " · " + data.recordCoverage.matches + " " + t("matches")));
-  root.append(list(Object.entries(data.entries).map(([key, entry]) => [t(key), recordValue(key, entry, settings.language)])));
+  const grid = element("div", "fa-record-grid");
+  const partialMvp = data.recordCoverage.mvpChecked < data.recordCoverage.mvpMatches;
+  for (const [key, entry] of Object.entries(data.entries)) {
+    const card = element("article", "fa-record-card");
+    card.dataset.record = key;
+    const digits = ["kd", "kr", "best"].includes(key) ? 2 : key === "highest" ? 1 : 0;
+    card.append(element("h3", "", t(key)), element("strong", "fa-record-value", entry ?
+      (key === "mvps" && partialMvp ? "≥ " : "") + fixed(entry.value, digits) : "—"));
+    if (!entry) card.append(element("small", "fa-label", t("recordsUnavailable")));
+    if (entry?.date) card.append(element("small", "fa-label", [date(entry.date, settings.language),
+      ...entry.maps.map(map => map[0].toUpperCase() + map.slice(1))].join(" · ")));
+    if (Number.isFinite(entry?.covered) && entry.covered < data.recordCoverage.matches) {
+      card.append(element("small", "fa-label", t("personalSample") + " · " + entry.covered + "/" + data.recordCoverage.matches));
+    }
+    if (entry?.id) card.append(matchLink(entry.id, settings.language, t("recordMatchLink")));
+    grid.append(card);
+  }
+  root.append(grid);
   root.append(element("p", "fa-label", t("mvpSample") + " · " + data.recordCoverage.mvpChecked +
-    "/" + data.recordCoverage.mvpMatches));
+    "/" + data.recordCoverage.mvpMatches + (partialMvp ? " · " + t("recordsPartial") : "")));
+  if (data.archiveLimited) root.append(status(t("recordsArchive")));
   if (data.improved.length) {
     const notice = element("p", "fa-record-toast", t("personalBest") + " · " + data.improved.map(t).join(", "));
     notice.setAttribute("role", "status");
     root.prepend(notice);
   }
-  if (data.error) root.append(warning(data.error, settings, openSettings));
-  return root;
-}
-
-export function forecastView(data, settings, openSettings) {
-  const t = translator(settings.language);
-  const root = element("div", "fa-detail-stack");
-  const controls = element("div", "fa-periods");
-  const metricsRegion = element("div", "fa-detail-stack");
-  const cached = new Map();
-  const select = horizon => {
-    for (const control of controls.children) control.setAttribute("aria-pressed", String(+control.dataset.horizon === horizon));
-    if (!cached.has(horizon)) cached.set(horizon, forecastElo(data.player.elo, data.matches, horizon));
-    const forecast = cached.get(horizon);
-    metricsRegion.replaceChildren(list([
-      [t("currentElo"), fixed(data.player.elo)], [t("expectedElo"), fixed(forecast?.expected)],
-      [t("delta"), signed(forecast?.change)], [t("chances"), percent(forecast?.increase)],
-      [t("range"), forecast ? fixed(forecast.lower) + " – " + fixed(forecast.upper) : "N/A"],
-      [t("recentForm"), data.summary.form.state ? t(data.summary.form.state) : t("insufficient")]
-    ]), element("p", "fa-label", forecast ?
-      t("experimental") + " · " + t("eloCoverage") + " " + forecast.samples : t("eloMissing")));
-  };
-  for (const horizon of [5, 10, 20]) {
-    const tab = button(horizon + " " + t("matches"), () => select(horizon));
-    tab.dataset.horizon = horizon;
-    controls.append(tab);
-  }
-  select(5);
-  root.append(element("p", "fa-label", data.player.nickname), controls, metricsRegion);
-  if (settings.form) root.append(formView(data.summary, t));
   if (data.error) root.append(warning(data.error, settings, openSettings));
   return root;
 }

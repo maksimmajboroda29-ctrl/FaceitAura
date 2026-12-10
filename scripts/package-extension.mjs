@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_PROXY } from "../extension/background/proxy-config.js";
 
 const source = fileURLToPath(new URL("../extension", import.meta.url));
 const [address, output = "dist/faceitaura"] = process.argv.slice(2);
@@ -17,7 +18,8 @@ try {
 
 const target = resolve(output);
 const manifest = JSON.parse(await readFile(resolve(source, "manifest.json"), "utf8"));
-manifest.host_permissions = [...new Set([...manifest.host_permissions, new URL(proxy).origin + "/*"])];
+const defaultHost = new URL(DEFAULT_PROXY).origin + "/*";
+manifest.host_permissions = [...new Set([...manifest.host_permissions.filter(host => host !== defaultHost), new URL(proxy).origin + "/*"])];
 await mkdir(dirname(target), { recursive: true });
 try {
   await mkdir(target);

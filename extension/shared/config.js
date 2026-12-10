@@ -1,12 +1,18 @@
-export const DEFAULTS = Object.freeze({
-  enabled: true, language: "en", nickname: "",
-  appearance: true, blur: 2, darkness: 30, transparency: 65, accent: "#E99BB8", radius: 10,
-  wallpaper: 0, builtinWallpaper: true, sidebar: true, statistics: true, rating: true, borealis: true, intensity: 65,
-  animations: true, predict: true, rival: true, mvp: true, form: true, forecast: true, records: true
+export const CARD_METRICS = Object.freeze({
+  showKills: "avgKills", showKd: "K/D", showKr: "K/R", showAdr: "ADR", showHs: "HS%",
+  showWinrate: "winrate", showElo: "ELO", showAura: "Aura Rating"
 });
 
-const ranges = { blur: 30, darkness: 90, transparency: 65, radius: 24, intensity: 100 };
-export const THEME_KEYS = ["appearance", "sidebar", "blur", "darkness", "transparency", "accent", "radius"];
+export const DEFAULTS = Object.freeze({
+  enabled: true, language: "en", nickname: "",
+  appearance: true, cleanUi: false, glass: true, panelBlur: 5, blur: 2, darkness: 30, transparency: 65, accent: "#E99BB8", radius: 10,
+  wallpaper: 0, builtinWallpaper: true, sidebar: true, statistics: true, rating: true, borealis: true, intensity: 65,
+  animations: true, predict: true, rival: true, mvp: true, form: true, forecast: true, records: true, recordNotifications: false,
+  ...Object.fromEntries(Object.keys(CARD_METRICS).map(key => [key, true]))
+});
+
+export const ranges = Object.freeze({ blur: 30, panelBlur: 20, darkness: 90, transparency: 100, radius: 24, intensity: 100 });
+export const THEME_KEYS = ["appearance", "sidebar", "blur", "darkness", "transparency", "accent", "radius", "glass", "panelBlur"];
 export const WALLPAPER_ASSET = "assets/sakura.webp";
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 export const IMAGE_LIMIT = 8 * 1024 * 1024;

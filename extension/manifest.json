@@ -1,17 +1,28 @@
 {
   "manifest_version": 3,
   "name": "FaceitAura",
-  "version": "1.1.1",
-  "description": "Тема и расширенная статистика для FACEIT CS2.",
+  "version": "1.2.0",
+  "default_locale": "en",
+  "description": "__MSG_extensionDescription__",
+  "icons": {
+    "16": "assets/icon-16.png",
+    "32": "assets/icon-32.png",
+    "48": "assets/icon-48.png",
+    "128": "assets/icon-128.png"
+  },
   "permissions": ["storage", "scripting"],
-  "host_permissions": ["https://www.faceit.com/*", "https://faceit.com/*"],
+  "host_permissions": ["https://www.faceit.com/*", "https://faceit.com/*", "https://faceitaura-proxy.onrender.com/*"],
   "optional_host_permissions": ["https://*/*"],
   "background": {
     "service_worker": "background/worker.js",
     "type": "module"
   },
   "action": {
-    "default_popup": "settings/index.html"
+    "default_popup": "settings/index.html",
+    "default_icon": {
+      "16": "assets/icon-16.png",
+      "32": "assets/icon-32.png"
+    }
   },
   "options_ui": {
     "page": "settings/index.html",
@@ -28,7 +39,7 @@
     "run_at": "document_idle"
   }],
   "web_accessible_resources": [{
-    "resources": ["content/main.js", "content/adapter.js", "content/scoreboard.js", "content/view.js", "shared/*.js", "assets/sakura.webp"],
+    "resources": ["content/main.js", "content/adapter.js", "content/scoreboard.js", "content/view.js", "content/borealis.js", "content/records.js", "content/forecast.js", "shared/*.js", "assets/sakura.webp"],
     "matches": ["https://www.faceit.com/*", "https://faceit.com/*"]
   }]
 }

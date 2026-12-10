@@ -1,15 +1,15 @@
-import { DEFAULTS, IMAGE_LIMIT, WALLPAPER_ASSET, decodeImage, encodeImage, imageMime } from "../shared/config.js";
+import { CARD_METRICS, DEFAULTS, IMAGE_LIMIT, WALLPAPER_ASSET, decodeImage, encodeImage, imageMime, ranges } from "../shared/config.js";
 import { errorText, translator } from "../shared/i18n.js";
 import { request, send } from "../shared/rpc.js";
 
 const app = document.querySelector("#app");
 const state = { settings: { ...DEFAULTS }, connection: {} };
 const sections = ["appearance", "statistics", "rating", "prediction", "performance"];
-const maximum = { blur: 30, darkness: 90, transparency: 65, radius: 24, intensity: 100 };
 const labels = { appearance: "themeEnabled", statistics: "statsToggle", rating: "Aura Rating",
   borealis: "Aura Borealis", predict: "Aura Predict", rival: "Aura Rival", mvp: "Aura MVP", form: "Aura Form" };
 const imageAccept = "image/jpeg,image/png,image/webp,image/gif,.jpg,.jpeg,.png,.webp,.gif";
-let active = "appearance";
+const requestedSection = location.hash.slice(1);
+let active = sections.includes(requestedSection) ? requestedSection : "appearance";
 let t = translator(state.settings.language);
 let controls;
 let feedback;
@@ -74,7 +74,7 @@ function control(key, type, display = labels[key] ?? key) {
     input.className = "switch";
   } else if (type === "range") {
     input.min = 0;
-    input.max = maximum[key];
+    input.max = ranges[key];
     out = node("output", "range-value");
     input.addEventListener("input", () => {
       out.value = measure(key, +input.value);
@@ -100,7 +100,7 @@ function control(key, type, display = labels[key] ?? key) {
   return label;
 }
 
-const measure = (key, value) => value + (key === "blur" || key === "radius" ? " px" : "%");
+const measure = (key, value) => value + (["blur", "panelBlur", "radius"].includes(key) ? " px" : "%");
 
 async function testImage(data) {
   const blob = decodeImage(data);
@@ -170,8 +170,10 @@ function appearance(container) {
     notify(t("saved"));
   }), action(t("remove"), () => update(() => send("set-wallpaper")).catch(() => {}), "button muted-button"));
   row.append(options);
-  group.append(control("appearance", "checkbox"), control("sidebar", "checkbox"), row,
-    ...["blur", "darkness", "transparency"].map(key => control(key, "range")),
+  group.append(control("appearance", "checkbox"), control("sidebar", "checkbox"), control("cleanUi", "checkbox"), row,
+    ...["blur", "darkness"].map(key => control(key, "range")),
+    control("glass", "checkbox"),
+    ...["transparency", "panelBlur"].map(key => control(key, "range")),
     control("accent", "color"), control("radius", "range"));
   const themes = node("div", "cluster theme-actions");
   themes.append(fileButton(t("import"), "application/json,.json", async file => {
@@ -193,7 +195,8 @@ function drawPreview(settings = state.settings) {
   preview.classList.toggle("preview-themed", active);
   preview.style.setProperty("--preview-image-blur", (active ? settings.blur : 0) + "px");
   preview.style.setProperty("--preview-dim", active ? settings.darkness / 100 : .16);
-  preview.style.setProperty("--preview-tint", active ? 1 - settings.transparency / 100 : .95);
+  preview.style.setProperty("--preview-tint", active && settings.glass ? 1 - settings.transparency / 100 : .95);
+  preview.style.setProperty("--preview-panel-blur", active && settings.glass ? settings.panelBlur + "px" : "0px");
   preview.style.setProperty("--preview-accent", active ? settings.accent : DEFAULTS.accent);
   preview.style.setProperty("--preview-radius", (active ? settings.radius : DEFAULTS.radius) + "px");
   const image = preview.querySelector("img");
@@ -369,7 +372,10 @@ function render() {
   preview = null;
   const header = node("header", "topbar");
   const brand = node("div", "brand");
-  brand.append(node("span", "mark"), node("h1", "", "FaceitAura"));
+  const mark = node("img", "mark");
+  mark.alt = "";
+  mark.src = chrome.runtime.getURL("assets/icon-32.png");
+  brand.append(mark, node("h1", "", "FaceitAura"));
   const language = node("select");
   language.setAttribute("aria-label", t("language"));
   for (const [value, text] of [["en", "English"], ["ru", "Русский"]]) {
@@ -390,8 +396,10 @@ function render() {
       break;
     case "statistics": {
       const group = fieldset(t("statistics"));
-      group.append(...["statistics", "form", "rival", "records"].map(key => control(key, "checkbox")));
-      body.append(group, apiForm());
+      group.append(...["statistics", "form", "rival", "records", "recordNotifications"].map(key => control(key, "checkbox")));
+      const metrics = fieldset(t("cardMetrics"));
+      metrics.append(...Object.entries(CARD_METRICS).map(([key, label]) => control(key, "checkbox", label)));
+      body.append(group, metrics, apiForm());
       break;
     }
     case "rating": {
